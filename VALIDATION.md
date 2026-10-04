@@ -1,0 +1,12 @@
+# Validation · October 4, 2026
+
+- 14 automated tests passed on Python 3.11: exact optimization against exhaustive search for directed matrices, open and closed routes, all ten stops visited, stop-time accounting, coordinate/count/ID validation, disconnected roads, and upstream outages.
+- JavaScript syntax, shell launcher syntax, and Git whitespace checks passed.
+- Real OSRM round-trip requests returned a proved-optimal order for ten sample Chicago deliveries: about 54 minutes driving and 36.2 km, compared with about 107 minutes in the entered order. With three minutes per delivery, the total is about 84 minutes. These are road estimates without live traffic.
+- Real OSRM open-route calculation returned ten deliveries with no depot-return leg, about 47 minutes driving, and 77 minutes including deliveries.
+- Browser checks confirmed pin dragging updates coordinates and clears stale results; location editing, removing and adding stops, trip-type changes, and recalculation work.
+- CSV export downloaded successfully; its header and sample rows were inspected.
+- At a 390 px mobile viewport, document width and content width both measured 390 px, with no horizontal overflow. Desktop and mobile layouts were visually inspected. No browser console errors were observed.
+- Leaflet JavaScript/CSS and its license are vendored. Map tiles and road routing still require internet access.
+
+Docker configuration is supplied; a Docker build was not run in this environment.

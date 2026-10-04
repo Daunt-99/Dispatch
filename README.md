@@ -6,6 +6,8 @@ A working route planner for one driver, a depot, and up to **10 delivery stops**
 
 Requires Python 3.11+ and internet access for routing and map tiles.
 
+On macOS or Linux, run `./run.sh`. It finds a compatible Python, creates an isolated environment, installs dependencies, and starts the app. Alternatively:
+
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
@@ -14,6 +16,13 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 Open http://127.0.0.1:8000. Start with the ten Chicago sample deliveries, or replace them with your own coordinates. API documentation is available at `/docs`.
+
+Docker is also supported:
+
+```sh
+docker build -t dispatch .
+docker run --rm -p 127.0.0.1:8000:8000 dispatch
+```
 
 ## How it works
 

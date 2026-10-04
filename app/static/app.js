@@ -45,6 +45,7 @@ function dirty(message='Stops updated. Optimize again to refresh the route.'){
 }
 function icon(number,depot){return L.divIcon({className:'delivery-marker',html:`<div class="pin ${depot?'depot-pin':''}">${depot?'⌂':number}</div>`,iconSize:[35,35],iconAnchor:[17,17]});}
 function render(){
+  document.querySelector('.map-header > span').textContent=result?'Pins show visit order · Drag to move':'Drag pins to move stops';
   $('stop-count').textContent=`${state.stops.length} stops`;$('depot-btn').textContent=state.depot.name;$('depot-coords').textContent=`${state.depot.lat.toFixed(4)}, ${state.depot.lng.toFixed(4)}`;
   $('return-toggle').checked=state.returnToDepot;$('service-time').value=String(state.serviceMinutes);$('start-time').value=state.startTime;
   $('add-btn').disabled=busy||state.stops.length>=10;$('map-add-btn').disabled=busy||state.stops.length>=10;
