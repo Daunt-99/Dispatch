@@ -7,6 +7,7 @@
 - Browser checks confirmed pin dragging updates coordinates and clears stale results; location editing, removing and adding stops, trip-type changes, and recalculation work.
 - CSV export downloaded successfully; its header and sample rows were inspected.
 - At a 390 px mobile viewport, document width and content width both measured 390 px, with no horizontal overflow. Desktop and mobile layouts were visually inspected. No browser console errors were observed.
+- A map-sizing issue found during responsive checks was corrected with a container resize observer, explicit size invalidation before fitting, and non-animated bounds changes. Desktop road geometry and pins were rechecked after the fix.
 - Leaflet JavaScript/CSS and its license are vendored. Map tiles and road routing still require internet access.
 
 Docker configuration is supplied; a Docker build was not run in this environment.

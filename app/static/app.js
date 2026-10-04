@@ -21,7 +21,9 @@ try {
   const valid = p => p && typeof p.id === 'string' && p.id.length <= 80 && typeof p.name === 'string' && p.name.trim().length > 0 && p.name.length <= 120 && Number.isFinite(p.lat) && Math.abs(p.lat) <= 90 && Number.isFinite(p.lng) && Math.abs(p.lng) <= 180;
   if (saved && valid(saved.depot) && Array.isArray(saved.stops) && saved.stops.length >= 2 && saved.stops.length <= 10 && saved.stops.every(valid) && new Set([saved.depot.id,...saved.stops.map(p=>p.id)]).size === saved.stops.length+1 && typeof saved.returnToDepot === 'boolean' && [0,1,3,5,10,15].includes(saved.serviceMinutes) && /^([01]\d|2[0-3]):[0-5]\d$/.test(saved.startTime)) state=saved;
 } catch {}
-const map = L.map('map',{zoomControl:false}).setView([41.900,-87.661],12);
+const map = L.map('map',{zoomControl:false,zoomAnimation:false,fadeAnimation:false,markerZoomAnimation:false}).setView([41.900,-87.661],12);
+// CSS layout changes can resize the map without a window resize event.
+new ResizeObserver(()=>map.invalidateSize({pan:false,animate:false})).observe($('map'));
 L.control.zoom({position:'topright'}).addTo(map);
 const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
   maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
@@ -68,7 +70,7 @@ function render(){
     markers.set(p.id,marker);
   });
 }
-function fit(){map.fitBounds(L.latLngBounds([state.depot,...state.stops].map(p=>[p.lat,p.lng])),{padding:[55,60],maxZoom:14});}
+function fit(){map.invalidateSize({pan:false,animate:false});map.fitBounds(L.latLngBounds([state.depot,...state.stops].map(p=>[p.lat,p.lng])),{padding:[55,60],maxZoom:14,animate:false});}
 function openEditor(id=null,latlng=null){
   if(busy)return;adding=id===null;editingId=id;
   if(adding&&state.stops.length>=10){toast('A route supports up to 10 delivery stops. Remove a stop first.');return;}
@@ -121,7 +123,7 @@ async function optimize(){
     const response=await fetch('/api/optimize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({depot:state.depot,stops:state.stops,return_to_depot:state.returnToDepot,service_minutes:state.serviceMinutes}),signal:controller.signal});
     const data=await response.json();if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:'Check your stop coordinates and try again.');
     result=data;if(routeLayer)map.removeLayer(routeLayer);routeLayer=L.geoJSON(result.geometry,{style:{color:'#f36340',weight:5,opacity:.9,lineCap:'round',lineJoin:'round'}}).addTo(map);
-    routeLayer.bringToBack();map.fitBounds(routeLayer.getBounds().extend(L.latLngBounds([state.depot,...state.stops].map(p=>[p.lat,p.lng]))),{padding:[55,60]});renderResult();
+    routeLayer.bringToBack();map.invalidateSize({pan:false,animate:false});map.fitBounds(routeLayer.getBounds().extend(L.latLngBounds([state.depot,...state.stops].map(p=>[p.lat,p.lng]))),{padding:[55,60],animate:false});renderResult();
     const moved=result.snapped_locations.filter(p=>p.distance_meters>200);if(moved.length)toast(`${moved.length} pin${moved.length===1?' was':'s were'} snapped over 200 m to a drivable road.`);
   }catch(error){$('planner-status').className='error';$('planner-status').textContent=error.name==='AbortError'?'The request timed out. Try optimizing again.':error.message;toast($('planner-status').textContent);}
   finally{clearTimeout(timeout);setBusy(false);}
