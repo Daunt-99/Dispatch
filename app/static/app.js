@@ -16,6 +16,7 @@ const sample = {
   ],returnToDepot:true,serviceMinutes:3,startTime:'09:00'
 };
 let state = structuredClone(sample), result = null, editingId = null, adding = false, busy = false, placement = false, toastTimer;
+let searchTimer, searchController, searchVersion=0, suggestions=[], activeSuggestion=-1, searchNeedsSelection=false, selectedAddress='', locationReady=true;
 try {
   const saved = JSON.parse(localStorage.getItem('dispatch-route-v1'));
   const valid = p => p && typeof p.id === 'string' && p.id.length <= 80 && typeof p.name === 'string' && p.name.trim().length > 0 && p.name.length <= 120 && Number.isFinite(p.lat) && Math.abs(p.lat) <= 90 && Number.isFinite(p.lng) && Math.abs(p.lng) <= 180;
@@ -56,7 +57,7 @@ function render(){
   state.stops.forEach((p,i)=>{
     const li=node('li','stop-row');li.append(node('span','stop-number',i+1));
     const edit=node('button','stop-edit');edit.type='button';edit.disabled=busy;edit.setAttribute('aria-label',`Edit ${p.name}`);
-    edit.append(node('strong','',p.name),node('span','',`${p.lat.toFixed(4)}, ${p.lng.toFixed(4)}`));edit.onclick=()=>openEditor(p.id);li.append(edit);
+    edit.append(node('strong','',p.name),node('span','',p.address||`${p.lat.toFixed(4)}, ${p.lng.toFixed(4)}`));edit.onclick=()=>openEditor(p.id);li.append(edit);
     const move=node('div','move-buttons');
     [-1,1].forEach(d=>{const b=node('button','',d===-1?'⌃':'⌄');b.disabled=busy||(d===-1?i===0:i===state.stops.length-1);b.setAttribute('aria-label',`Move ${p.name} ${d===-1?'up':'down'}`);b.onclick=()=>{[state.stops[i],state.stops[i+d]]=[state.stops[i+d],state.stops[i]];dirty('Entered order changed. Optimize to compare.');};move.append(b);});li.append(move);$('stop-list').append(li);
   });
@@ -66,7 +67,7 @@ function render(){
     const marker=L.marker([p.lat,p.lng],{icon:icon(seq,i===0),draggable:!busy,keyboard:true,title:`${p.name} — drag to move or press Enter to edit`,alt:p.name}).addTo(map);
     const label=node('span','',p.name);marker.bindTooltip(label,{direction:'top',offset:[0,-12]});
     marker.on('click',()=>{if(!busy)openEditor(p.id);});
-    marker.on('dragend',()=>{const pos=marker.getLatLng();p.lat=Number(pos.lat.toFixed(6));p.lng=Number(pos.lng.toFixed(6));dirty(`${p.name} moved. Optimize to refresh.`);});
+    marker.on('dragend',()=>{const pos=marker.getLatLng();p.lat=Number(pos.lat.toFixed(6));p.lng=Number(pos.lng.toFixed(6));p.address='';dirty(`${p.name} moved. Optimize to refresh.`);});
     markers.set(p.id,marker);
   });
 }
@@ -77,15 +78,37 @@ function openEditor(id=null,latlng=null){
   const p=id?pointById(id):{name:`Delivery ${state.stops.length+1}`,lat:latlng?.lat??map.getCenter().lat,lng:latlng?.lng??map.getCenter().lng};
   $('dialog-title').textContent=adding?'Add delivery stop':id===state.depot.id?'Edit starting point':'Edit delivery stop';
   $('location-name').value=p.name;$('location-lat').value=p.lat.toFixed(6);$('location-lng').value=p.lng.toFixed(6);
+  resetSearch();selectedAddress=p.address||'';locationReady=!adding||latlng!==null;
+  $('location-search').value=p.address||'';$('manual-location').open=false;
+  showSelected(selectedAddress||(!adding?'Current map pin. Search above to choose a new location.':latlng?'Using the pin you placed on the map.':''));
   $('delete-stop').hidden=adding||id===state.depot.id;$('delete-stop').disabled=state.stops.length<=2;
-  $('delete-stop').title=state.stops.length<=2?'Keep at least two stops':'';$('location-dialog').showModal();
+  $('delete-stop').title=state.stops.length<=2?'Keep at least two stops':'';$('location-dialog').showModal();$('location-search').focus();
 }
-$('location-form').onsubmit=e=>{e.preventDefault();const name=$('location-name').value.trim();if(!name){$('location-name').setCustomValidity('Enter a location name.');$('location-name').reportValidity();return;}
-  const p={name,lat:Number($('location-lat').value),lng:Number($('location-lng').value)};
+$('location-form').onsubmit=e=>{e.preventDefault();if(searchNeedsSelection||!locationReady){$('location-search').setCustomValidity('Choose a matching location, or enter coordinates below.');$('location-search').reportValidity();return;}const name=$('location-name').value.trim();if(!name){$('location-name').setCustomValidity('Enter a location name.');$('location-name').reportValidity();return;}
+  const p={name,lat:Number($('location-lat').value),lng:Number($('location-lng').value),address:selectedAddress};
   if(adding){state.stops.push({id:crypto.randomUUID(),...p});}else{Object.assign(pointById(editingId),p);}
   $('location-dialog').close();dirty();fit();};
 $('location-name').oninput=()=>$('location-name').setCustomValidity('');
-$('close-dialog').onclick=()=>$('location-dialog').close();$('location-dialog').addEventListener('close',()=>$('location-name').setCustomValidity(''));
+$('close-dialog').onclick=()=>$('location-dialog').close();$('location-dialog').addEventListener('close',()=>{$('location-name').setCustomValidity('');resetSearch();});
+function resetSearch(){clearTimeout(searchTimer);searchController?.abort();searchVersion++;suggestions=[];activeSuggestion=-1;searchNeedsSelection=false;$('location-search').setCustomValidity('');closeSuggestions();$('search-status').textContent='Type at least 3 characters to find a location.';}
+function closeSuggestions(){$('place-results').hidden=true;$('location-search').setAttribute('aria-expanded','false');$('location-search').removeAttribute('aria-activedescendant');}
+function showSelected(text){$('selected-place').textContent=text;$('selected-place').hidden=!text;}
+function selectPlace(index){const p=suggestions[index];if(!p)return;clearTimeout(searchTimer);searchController?.abort();searchVersion++;$('location-search').value=`${p.name}, ${p.address}`.slice(0,200);$('location-search').setCustomValidity('');$('location-name').value=p.name;$('location-lat').value=p.lat;$('location-lng').value=p.lng;selectedAddress=p.address;searchNeedsSelection=false;locationReady=true;showSelected(p.address||p.name);closeSuggestions();$('search-status').textContent='Location selected. Its map pin will move when you save.';}
+function highlightSuggestion(index){activeSuggestion=index;[...$('place-results').children].forEach((e,i)=>{e.setAttribute('aria-selected',String(i===index));e.classList.toggle('active',i===index);});if(index>=0){$('location-search').setAttribute('aria-activedescendant',`place-option-${index}`);$('place-results').children[index]?.scrollIntoView({block:'nearest'});}else{$('location-search').removeAttribute('aria-activedescendant');}}
+async function searchPlaces(query,version){
+  searchController=new AbortController();const controller=searchController;
+  $('search-status').textContent='Searching for matching locations…';
+  try{const response=await fetch(`/api/places?${new URLSearchParams({q:query})}`,{signal:controller.signal});const data=await response.json();if(version!==searchVersion||!$('location-dialog').open)return;if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:'Place search failed. Please try again.');
+    suggestions=data.places;activeSuggestion=-1;$('place-results').replaceChildren();
+    suggestions.forEach((p,i)=>{const option=node('div','place-option');option.id=`place-option-${i}`;option.setAttribute('role','option');option.setAttribute('aria-selected','false');option.append(node('strong','',p.name),node('span','',p.address));option.onpointerdown=e=>e.preventDefault();option.onclick=()=>selectPlace(i);$('place-results').append(option);});
+    $('place-results').hidden=suggestions.length===0;$('location-search').setAttribute('aria-expanded',String(suggestions.length>0));$('search-status').textContent=suggestions.length?'Choose the correct address. Photon · © OpenStreetMap contributors':'No matches. Try adding a city or street address, or enter coordinates below.';
+  }catch(error){if(error.name!=='AbortError'&&version===searchVersion){closeSuggestions();$('search-status').textContent=error.message;}}
+}
+$('location-search').oninput=()=>{clearTimeout(searchTimer);searchController?.abort();const version=++searchVersion;$('location-search').setCustomValidity('');closeSuggestions();suggestions=[];activeSuggestion=-1;const query=$('location-search').value.trim();searchNeedsSelection=!!query;showSelected('');$('search-status').textContent=query.length>=3?'Searching shortly…':'Type at least 3 characters to find a location.';if(query.length>=3)searchTimer=setTimeout(()=>searchPlaces(query,version),600);};
+$('location-search').onkeydown=e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){if(!suggestions.length||$('place-results').hidden)return;e.preventDefault();highlightSuggestion(e.key==='ArrowDown'?(activeSuggestion+1)%suggestions.length:(activeSuggestion<=0?suggestions.length-1:activeSuggestion-1));}else if(e.key==='Enter'){e.preventDefault();if(activeSuggestion>=0&&!$('place-results').hidden)selectPlace(activeSuggestion);else if($('location-search').value.trim().length>=3){clearTimeout(searchTimer);searchController?.abort();searchPlaces($('location-search').value.trim(),++searchVersion);}}else if(e.key==='Escape'&&!$('place-results').hidden){e.preventDefault();e.stopPropagation();closeSuggestions();}};
+$('location-search').onblur=()=>closeSuggestions();
+$('location-search').onfocus=()=>{if(suggestions.length&&searchNeedsSelection){$('place-results').hidden=false;$('location-search').setAttribute('aria-expanded','true');}};
+['location-lat','location-lng'].forEach(id=>$(id).addEventListener('input',()=>{resetSearch();searchNeedsSelection=false;locationReady=true;selectedAddress='';$('location-search').value='';showSelected('Using your entered coordinates.');}));
 $('delete-stop').onclick=()=>{state.stops=state.stops.filter(p=>p.id!==editingId);$('location-dialog').close();dirty();};
 $('depot-btn').onclick=$('edit-depot').onclick=()=>openEditor(state.depot.id);$('add-btn').onclick=()=>openEditor();$('fit-btn').onclick=fit;
 function setPlacement(value){placement=value;$('map-add-btn').classList.toggle('active',value);$('map-add-btn').textContent=value?'Cancel placing':'+ Place a stop';$('map').style.cursor=value?'crosshair':'';}

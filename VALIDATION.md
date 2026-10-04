@@ -11,3 +11,9 @@
 - Leaflet JavaScript/CSS and its license are vendored. Map tiles and road routing still require internet access.
 
 Docker configuration is supplied; a Docker build was not run in this environment.
+
+## Address search update
+
+- All 18 automated tests pass, including distinct store branches, address and coordinate normalization, cache reuse, regular address results, malformed-result filtering, empty results, and provider outages.
+- Live `Kroger Texas` autocomplete returned distinct store addresses in Fort Worth, Texas City, Missouri City, Houston, and Dallas.
+- Browser checks confirmed keyboard selection fills the stop label and coordinates, and saving an unselected new search is blocked so old coordinates cannot be silently reused. The user's existing deliveries were preserved during testing.

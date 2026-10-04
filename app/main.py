@@ -6,13 +6,14 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
 from .solver import solve_route
+from .geocoding import search_places
 
 STATIC = Path(__file__).parent / "static"
 OSRM_URL = os.getenv("OSRM_URL", "https://router.project-osrm.org").rstrip("/")
@@ -37,6 +38,7 @@ class Location(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     lat: float = Field(ge=-90, le=90)
     lng: float = Field(ge=-180, le=180)
+    address: str = Field(default="", max_length=300)
 
 
 class OptimizeRequest(BaseModel):
@@ -90,6 +92,11 @@ def index():
 @app.get("/api/health")
 def health():
     return {"status": "ok", "solver": "Google OR-Tools CP-SAT", "routing": "OSRM"}
+
+
+@app.get("/api/places")
+async def places(q: str = Query(min_length=3, max_length=200)):
+    return await search_places(app.state.client, q)
 
 
 @app.post("/api/optimize")
