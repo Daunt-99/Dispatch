@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Find the fastest road route for one driver and ten delivery stops.">
+  <title>Dispatch · Route planner</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%23fa613b'/%3E%3Cpath d='M11 12h10a8 8 0 0 1 0 16H11V12zm6 5v6h4a3 3 0 0 0 0-6h-4z' fill='white'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/vendor/leaflet.css"><link rel="stylesheet" href="/static/style.css">
+  <script defer src="/static/vendor/leaflet.js"></script><script defer src="/static/app.js"></script>
+</head>
+<body>
+<aside class="rail" aria-label="Application"><a href="/" class="brand" aria-label="Dispatch home">D<span class="brand-dot"></span></a><div class="rail-active" title="Route planner" aria-label="Route planner"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="6" cy="5" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M6 7.5v4a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V9M14 9h4V5"/></svg></div><span class="rail-bottom">01</span></aside>
+<div class="app-shell">
+  <header class="topbar"><a class="wordmark" href="/">dispatch<span>/</span></a><div class="breadcrumb">Workspace <span>/</span> <strong>Route planner</strong></div><span class="driver-chip"><span class="driver-icon">1</span> Single driver</span></header>
+  <main>
+    <div class="page-heading"><div><div class="eyebrow">LESS DRIVING. MORE DELIVERING.</div><h1>A better way around.</h1><p>Ten stops. One driver. The fastest road route.</p></div><button class="button secondary" id="reset-btn"><span aria-hidden="true">↻</span> Load sample route</button></div>
+    <div class="workspace">
+      <section class="planner card" aria-labelledby="planner-title">
+        <div class="panel-heading"><h2 id="planner-title">Plan your deliveries</h2><span class="count-pill" id="stop-count">10 stops</span></div>
+        <div class="depot-block"><span class="depot-symbol" aria-hidden="true">⌂</span><div><span class="field-kicker">STARTING POINT</span><button id="depot-btn" class="location-title">West Loop depot</button><span class="location-meta" id="depot-coords"></span></div><button class="icon-button" id="edit-depot" aria-label="Edit depot">✎</button></div>
+        <div class="list-heading"><span>DELIVERY STOPS</span><span>Click a stop to edit</span></div>
+        <ol class="stop-list" id="stop-list"></ol>
+        <button id="add-btn" class="add-button"><span>+</span> Add delivery stop</button>
+        <div class="route-options"><label class="switch-label"><input type="checkbox" id="return-toggle" checked><span class="switch" aria-hidden="true"></span><span>Return to depot</span></label><div class="option-fields"><label>Start time<input type="time" id="start-time" value="09:00" required></label><label>Time at each stop<select id="service-time"><option value="0">No stop time</option><option value="1">1 minute</option><option value="3" selected>3 minutes</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option></select></label></div></div>
+        <div class="planner-footer"><button id="optimize-btn" class="button primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m13 2-8 12h6l-1 8 9-12h-7l1-8Z"/></svg><span>Optimize route</span></button><p id="planner-status" role="status">Uses real road travel times</p></div>
+      </section>
+      <div class="map-column">
+        <section class="map-card card" aria-label="Delivery map">
+          <div class="map-header"><div><span class="live-dot"></span><strong>Your delivery area</strong></div><span>Drag pins to move stops</span></div>
+          <div id="map" aria-label="Interactive delivery map"></div>
+          <div class="map-controls"><button id="fit-btn" class="button map-button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/><circle cx="12" cy="12" r="3"/></svg>Fit all stops</button><button id="map-add-btn" class="button map-button">+ Place a stop</button></div>
+          <div class="map-legend"><span class="legend-depot"></span> Depot <span class="legend-stop"></span> Delivery <span class="legend-line"></span> Optimized route</div>
+        </section>
+        <section class="result-card card" aria-labelledby="result-title"><div class="result-header"><div><span class="field-kicker">YOUR ROUTE, REFINED</span><h2 id="result-title">Ready when you are</h2></div><span class="result-badge" id="result-badge">10 delivery stops</span></div>
+          <div class="metrics"><div><span>Total route time</span><strong id="total-time">—<small>min</small></strong><p id="drive-detail">Including time at stops</p></div><div><span>Driving distance</span><strong id="distance">—<small>km</small></strong><p>On drivable roads</p></div><div class="savings-metric"><span>Time saved</span><strong id="saved-time">—<small>min</small></strong><p id="saved-detail">Compared with entered order</p></div></div>
+          <div class="result-bottom"><span id="result-note">Optimize to calculate your route.</span><button id="export-btn" class="text-button" disabled>Export itinerary ↓</button></div>
+        </section>
+        <section class="itinerary card" id="itinerary" hidden><div class="panel-heading"><h2>Driver itinerary</h2><span id="finish-time"></span></div><div id="itinerary-list"></div></section>
+        <div class="data-note">Powered by Google OR-Tools · OSRM · OpenStreetMap <span>Road estimates · No live traffic</span></div>
+      </div>
+    </div>
+  </main>
+  <footer class="page-footer"><span>Every minute on the road counts.</span><span>DISPATCH / ROUTE PLANNER</span></footer>
+</div>
+<dialog id="location-dialog"><form id="location-form"><div class="dialog-heading"><h2 id="dialog-title">Edit delivery stop</h2><button type="button" class="icon-button" id="close-dialog" aria-label="Close">×</button></div><p>Enter coordinates, or move the pin on the map.</p><label>Location name<input id="location-name" maxlength="120" required autocomplete="off"></label><div class="coordinate-fields"><label>Latitude<input id="location-lat" type="number" min="-90" max="90" step="any" required></label><label>Longitude<input id="location-lng" type="number" min="-180" max="180" step="any" required></label></div><div class="dialog-actions"><button type="button" id="delete-stop" class="button danger">Remove stop</button><button type="submit" class="button primary">Save location</button></div></form></dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+</body></html>
