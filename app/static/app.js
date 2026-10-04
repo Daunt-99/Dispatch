@@ -22,9 +22,26 @@ try {
   const valid = p => p && typeof p.id === 'string' && p.id.length <= 80 && typeof p.name === 'string' && p.name.trim().length > 0 && p.name.length <= 120 && Number.isFinite(p.lat) && Math.abs(p.lat) <= 90 && Number.isFinite(p.lng) && Math.abs(p.lng) <= 180;
   if (saved && valid(saved.depot) && Array.isArray(saved.stops) && saved.stops.length >= 2 && saved.stops.length <= 10 && saved.stops.every(valid) && new Set([saved.depot.id,...saved.stops.map(p=>p.id)]).size === saved.stops.length+1 && typeof saved.returnToDepot === 'boolean' && [0,1,3,5,10,15].includes(saved.serviceMinutes) && /^([01]\d|2[0-3]):[0-5]\d$/.test(saved.startTime)) state=saved;
 } catch {}
-const map = L.map('map',{zoomControl:false,zoomAnimation:false,fadeAnimation:false,markerZoomAnimation:false}).setView([41.900,-87.661],12);
+const animateMap = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const map = L.map('map',{
+  zoomControl:false,
+  zoomAnimation:animateMap,
+  fadeAnimation:animateMap,
+  markerZoomAnimation:animateMap,
+  wheelPxPerZoomLevel:180,
+  wheelDebounceTime:80,
+  zoomSnap:0.5,
+  zoomDelta:0.5
+}).setView([41.900,-87.661],12);
 // CSS layout changes can resize the map without a window resize event.
-new ResizeObserver(()=>map.invalidateSize({pan:false,animate:false})).observe($('map'));
+let mapWidth=$('map').clientWidth, mapHeight=$('map').clientHeight, resizeFrame;
+new ResizeObserver(()=>{
+  const width=$('map').clientWidth, height=$('map').clientHeight;
+  if(width===mapWidth&&height===mapHeight)return;
+  mapWidth=width;mapHeight=height;
+  cancelAnimationFrame(resizeFrame);
+  resizeFrame=requestAnimationFrame(()=>map.invalidateSize({pan:false,animate:false,debounceMoveend:true}));
+}).observe($('map'));
 L.control.zoom({position:'topright'}).addTo(map);
 const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
   maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'

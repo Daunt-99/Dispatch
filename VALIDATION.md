@@ -17,3 +17,9 @@ Docker configuration is supplied; a Docker build was not run in this environment
 - All 18 automated tests pass, including distinct store branches, address and coordinate normalization, cache reuse, regular address results, malformed-result filtering, empty results, and provider outages.
 - Live `Kroger Texas` autocomplete returned distinct store addresses in Fort Worth, Texas City, Missouri City, Houston, and Dallas.
 - Browser checks confirmed keyboard selection fills the stop label and coordinates, and saving an unselected new search is blocked so old coordinates cannot be silently reused. The user's existing deliveries were preserved during testing.
+
+## Smooth map zoom update
+
+- Restored Leaflet's map, tile, and marker animations for users without reduced-motion preferences. Wheel sensitivity is one-third of the Leaflet default, wheel input is grouped over 80 ms, and controls use half-level zoom increments.
+- Container-size notifications are ignored unless dimensions actually change; real resize updates are grouped into an animation frame. Programmatic route fitting remains non-animated.
+- JavaScript syntax and whitespace checks passed. Browser checks exercised zoom buttons, wheel zoom, and fitting all stops, confirmed animated markers remained present, and found no console errors. Existing delivery locations were preserved.
