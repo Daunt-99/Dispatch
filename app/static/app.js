@@ -13,7 +13,7 @@ const sample = {
     {id:'s8',name:'Lakeview',lat:41.9401,lng:-87.6534},
     {id:'s9',name:'Fulton Market',lat:41.8865,lng:-87.6489},
     {id:'s10',name:'Old Town',lat:41.9104,lng:-87.6376}
-  ],returnToDepot:true,serviceMinutes:3,startTime:'09:00',currentMode:false,currentPosition:null,completedStopIds:[]
+  ],returnToDepot:true,serviceMinutes:3,startTime:'09:00',currentMode:false,currentPosition:null,completedStopIds:[],vehicles:[{id:'v1',name:'Vehicle 1',capacity:null}]
 };
 let state = structuredClone(sample), result = null, editingId = null, adding = false, busy = false, placement = false, toastTimer;
 let searchTimer, searchController, searchVersion=0, suggestions=[], activeSuggestion=-1, searchNeedsSelection=false, selectedAddress='', locationReady=true;
@@ -21,7 +21,7 @@ try {
   const saved = JSON.parse(localStorage.getItem('dispatch-route-v1'));
   const validWindow = w => !w || (typeof w.opens==='string'&&typeof w.closes==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(w.opens)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(w.closes)&&w.opens<=w.closes);
   const valid = p => p && typeof p.id === 'string' && p.id.length <= 80 && typeof p.name === 'string' && p.name.trim().length > 0 && p.name.length <= 120 && validWindow(p.time_window) && Number.isFinite(p.lat) && Math.abs(p.lat) <= 90 && Number.isFinite(p.lng) && Math.abs(p.lng) <= 180;
-  if (saved && valid(saved.depot) && Array.isArray(saved.stops) && saved.stops.length >= 2 && saved.stops.length <= 10 && saved.stops.every(valid) && new Set([saved.depot.id,...saved.stops.map(p=>p.id)]).size === saved.stops.length+1 && typeof saved.returnToDepot === 'boolean' && [0,1,3,5,10,15].includes(saved.serviceMinutes) && /^([01]\d|2[0-3]):[0-5]\d$/.test(saved.startTime)) {state={...sample,...saved};state.currentPosition=valid(saved.currentPosition)&&![saved.depot,...saved.stops].some(p=>p.id===saved.currentPosition.id)?saved.currentPosition:null;state.currentMode=!!saved.currentMode;state.completedStopIds=Array.isArray(saved.completedStopIds)?[...new Set(saved.completedStopIds)].filter(id=>saved.stops.some(p=>p.id===id)):[];}
+  if (saved && valid(saved.depot) && Array.isArray(saved.stops) && saved.stops.length >= 2 && saved.stops.length <= 10 && saved.stops.every(valid) && new Set([saved.depot.id,...saved.stops.map(p=>p.id)]).size === saved.stops.length+1 && typeof saved.returnToDepot === 'boolean' && (Number.isInteger(saved.serviceMinutes)&&saved.serviceMinutes>=0&&saved.serviceMinutes<=60) && /^([01]\d|2[0-3]):[0-5]\d$/.test(saved.startTime)) {state={...sample,...saved};state.currentPosition=valid(saved.currentPosition)&&![saved.depot,...saved.stops].some(p=>p.id===saved.currentPosition.id)?saved.currentPosition:null;state.vehicles=Array.isArray(saved.vehicles)&&saved.vehicles.length>=1&&saved.vehicles.length<=4&&new Set(saved.vehicles.map(v=>v.id)).size===saved.vehicles.length&&saved.vehicles.every(v=>typeof v.id==='string'&&v.id.length>0&&typeof v.name==='string'&&v.name.trim()&&v.name.length<=80&&(v.capacity===null||Number.isInteger(v.capacity)&&v.capacity>=0&&v.capacity<=1000000))?saved.vehicles:structuredClone(sample.vehicles);state.currentMode=!!saved.currentMode;state.completedStopIds=Array.isArray(saved.completedStopIds)?[...new Set(saved.completedStopIds)].filter(id=>saved.stops.some(p=>p.id===id)):[];}
 } catch {}
 const animateMap = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const map = L.map('map',{
@@ -58,22 +58,23 @@ function arrival(seconds){const [h,m]=state.startTime.split(':').map(Number);con
 function toast(text){clearTimeout(toastTimer);$('toast').textContent=text;$('toast').hidden=false;toastTimer=setTimeout(()=>$('toast').hidden=true,4500);}
 function save(){try{localStorage.setItem('dispatch-route-v1',JSON.stringify(state));}catch{}}
 function dirty(message='Stops updated. Optimize again to refresh the route.'){
-  result=null;if(routeLayer){map.removeLayer(routeLayer);routeLayer=null;}
+  result=null;renderVehicleLegend();if(routeLayer){map.removeLayer(routeLayer);routeLayer=null;}
   $('total-time').innerHTML='—<small>min</small>';$('distance').innerHTML='—<small>km</small>';$('saved-time').innerHTML='—<small>min</small>';
   $('result-title').textContent='Ready when you are';$('result-badge').className='result-badge';$('result-badge').textContent=`${state.stops.length} delivery stops`;
   $('drive-detail').textContent='Including time at stops';$('saved-detail').textContent='Compared with entered order';$('result-note').textContent=message;
-  $('itinerary').hidden=true;$('export-dialog').close();$('export-btn').disabled=true;$('planner-status').className='';$('planner-status').textContent=message;save();render();
+  $('print-btn').disabled=true;$('print-dialog').close();$('itinerary').hidden=true;$('export-dialog').close();$('export-btn').disabled=true;$('planner-status').className='';$('planner-status').textContent=message;save();render();
 }
 function reorderStops(fromId,toId){
   state.stops=DispatchRoutes.reorder(state.stops,fromId,toId);save();
   if(result){renderResult();render();$('planner-status').textContent='Entered order changed. Comparison updated from the same road matrix.';}else dirty('Entered order changed. Optimize to compare road costs.');
 }
-function icon(number,depot){return L.divIcon({className:'delivery-marker',html:`<div class="pin ${depot?'depot-pin':''}">${depot?'⌂':number}</div>`,iconSize:[35,35],iconAnchor:[17,17]});}
+function icon(number,depot,color='#f36340'){return L.divIcon({className:'delivery-marker',html:`<div class="pin ${depot?'depot-pin':''}" style="${depot?'':`background:${color}`}">${depot?'⌂':number}</div>`,iconSize:[35,35],iconAnchor:[17,17]});}
 function render(){
   document.querySelector('.map-header > span').textContent=result?'Pins show visit order · Drag to move':'Drag pins to move stops';
   $('vehicle-count').textContent=String(state.vehicles?.length||1);$('vehicle-count-label').textContent=`${state.vehicles?.length||1} ${(state.vehicles?.length||1)===1?'vehicle':'vehicles'}`;
   $('stop-count').textContent=`${state.stops.length} stops`;$('depot-btn').textContent=state.depot.name;$('depot-coords').textContent=`${state.depot.lat.toFixed(4)}, ${state.depot.lng.toFixed(4)}`;
-  $('return-toggle').checked=state.returnToDepot;$('service-time').value=String(state.serviceMinutes);$('start-time').value=state.startTime;
+  renderVehicleSettings();
+  $('return-toggle').checked=state.returnToDepot;if(!$('service-time').querySelector(`option[value="${state.serviceMinutes}"]`)){const option=node('option','',`${state.serviceMinutes} minutes`);option.value=String(state.serviceMinutes);$('service-time').append(option);}$('service-time').value=String(state.serviceMinutes);$('start-time').value=state.startTime;
   $('current-toggle').checked=!!state.currentMode;
   $('current-label').textContent=state.currentPosition?`Current position: ${state.currentPosition.lat.toFixed(4)}, ${state.currentPosition.lng.toFixed(4)}${state.currentMode?' · Check delivered stops in the list.':''}`:'No current position set. Use your location or set it on the map.';
   $('add-btn').disabled=busy||state.stops.length>=10;$('map-add-btn').disabled=busy||state.stops.length>=10;
@@ -98,8 +99,9 @@ function render(){
   });
   markers.forEach(m=>map.removeLayer(m));markers.clear();
   [state.depot,...state.stops,...(state.currentMode&&state.currentPosition?[state.currentPosition]:[])].forEach((p,i)=>{
-    const seq=state.currentMode&&state.completedStopIds.includes(p.id)?'✓':result?(result.order.indexOf(p.id)<0?'·':result.order.indexOf(p.id)):i;
-    const marker=L.marker([p.lat,p.lng],{icon:icon(seq,i===0||p===state.currentPosition),draggable:!busy,keyboard:true,title:`${p.name} — drag to move or press Enter to edit`,alt:p.name}).addTo(map);
+    const assigned=result?.vehicle_routes?.find(r=>r.remaining_stop_ids.includes(p.id));
+    const seq=state.currentMode&&state.completedStopIds.includes(p.id)?'✓':assigned?(result.vehicle_count>1?`${assigned.vehicle_index+1}.${assigned.order.indexOf(p.id)}`:assigned.order.indexOf(p.id)):result?(result.order.indexOf(p.id)<0?'·':result.order.indexOf(p.id)):i;
+    const marker=L.marker([p.lat,p.lng],{icon:icon(seq,i===0||p===state.currentPosition,assigned?.color),draggable:!busy,keyboard:true,title:`${p.name} — drag to move or press Enter to edit`,alt:p.name}).addTo(map);
     const label=node('span','',p.name);marker.bindTooltip(label,{direction:'top',offset:[0,-12]});
     marker.on('click',()=>{if(!busy)openEditor(p.id);});
     marker.on('dragend',()=>{const pos=marker.getLatLng();p.lat=Number(pos.lat.toFixed(6));p.lng=Number(pos.lng.toFixed(6));p.address='';dirty(`${p.name} moved. Optimize to refresh.`);});
@@ -113,6 +115,7 @@ function openEditor(id=null,latlng=null){
   const p=id?pointById(id):{name:`Delivery ${state.stops.length+1}`,lat:latlng?.lat??map.getCenter().lat,lng:latlng?.lng??map.getCenter().lng};
   $('dialog-title').textContent=adding?'Add delivery stop':id===state.depot.id?'Edit starting point':id===state.currentPosition?.id?'Edit current position':'Edit delivery stop';
   $('window-fields').hidden=id===state.depot.id||id===state.currentPosition?.id;$('window-toggle').checked=!!p.time_window;$('window-open').value=p.time_window?.opens||'09:00';$('window-close').value=p.time_window?.closes||'17:00';windowControls();
+  $('demand-field').hidden=$('window-fields').hidden;$('location-demand').disabled=$('window-fields').hidden;$('location-demand').value=String(p.demand??1);
   $('location-name').value=p.name;$('location-lat').value=p.lat.toFixed(6);$('location-lng').value=p.lng.toFixed(6);
   resetSearch();selectedAddress=p.address||'';locationReady=!adding||latlng!==null;
   $('location-search').value=p.address||'';$('manual-location').open=false;
@@ -123,7 +126,7 @@ function openEditor(id=null,latlng=null){
 $('location-form').onsubmit=e=>{e.preventDefault();if(searchNeedsSelection||!locationReady){$('location-search').setCustomValidity('Choose a matching location, or enter coordinates below.');$('location-search').reportValidity();return;}const name=$('location-name').value.trim();if(!name){$('location-name').setCustomValidity('Enter a location name.');$('location-name').reportValidity();return;}
   const windowEnabled=!$('window-fields').hidden&&$('window-toggle').checked;
   if(windowEnabled&&$('window-open').value>$('window-close').value){$('window-close').setCustomValidity('The closing time must be on or after the opening time on the same day.');$('window-close').reportValidity();return;}
-  const p={time_window:windowEnabled?{opens:$('window-open').value,closes:$('window-close').value}:null,name,lat:Number($('location-lat').value),lng:Number($('location-lng').value),address:selectedAddress};
+  const p={demand:$('demand-field').hidden?0:Number($('location-demand').value),time_window:windowEnabled?{opens:$('window-open').value,closes:$('window-close').value}:null,name,lat:Number($('location-lat').value),lng:Number($('location-lng').value),address:selectedAddress};
   if(adding){state.stops.push({id:crypto.randomUUID(),...p});}else{Object.assign(pointById(editingId),p);}
   $('location-dialog').close();dirty();fit();};
 function windowControls(){['window-open','window-close'].forEach(id=>{$(id).disabled=!$('window-toggle').checked;$(id).required=$('window-toggle').checked;$(id).setCustomValidity('');});}
@@ -138,7 +141,7 @@ function highlightSuggestion(index){activeSuggestion=index;[...$('place-results'
 async function searchPlaces(query,version){
   searchController=new AbortController();const controller=searchController;
   $('search-status').textContent='Searching for matching locations…';
-  try{const response=await fetch(`/api/places?${new URLSearchParams({q:query})}`,{signal:controller.signal});const data=await response.json();if(version!==searchVersion||!$('location-dialog').open)return;if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:'Place search failed. Please try again.');
+  try{const response=await apiFetch(`/api/places?${new URLSearchParams({q:query})}`,{signal:controller.signal});const data=await response.json();if(version!==searchVersion||!$('location-dialog').open)return;if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:'Place search failed. Please try again.');
     suggestions=data.places;activeSuggestion=-1;$('place-results').replaceChildren();
     suggestions.forEach((p,i)=>{const option=node('div','place-option');option.id=`place-option-${i}`;option.setAttribute('role','option');option.setAttribute('aria-selected','false');option.append(node('strong','',p.name),node('span','',p.address));option.onpointerdown=e=>e.preventDefault();option.onclick=()=>selectPlace(i);$('place-results').append(option);});
     $('place-results').hidden=suggestions.length===0;$('location-search').setAttribute('aria-expanded',String(suggestions.length>0));$('search-status').textContent=suggestions.length?'Choose the correct address. Photon · © OpenStreetMap contributors':'No matches. Try adding a city or street address, or enter coordinates below.';
@@ -164,7 +167,7 @@ $('start-time').onchange=e=>{if(!e.target.value){e.target.value=state.startTime;
 $('reset-btn').onclick=()=>{state=structuredClone(sample);setPlacement(false);dirty('Sample route loaded. Ready to optimize.');fit();optimize();};
 function setBusy(value){
   busy=value;document.body.classList.toggle('busy',value);
-  ['optimize-btn','reset-btn','depot-btn','edit-depot','return-toggle','service-time','start-time','current-toggle','gps-btn','current-map-btn'].forEach(id=>$(id).disabled=value);
+  ['optimize-btn','reset-btn','depot-btn','edit-depot','return-toggle','service-time','start-time','current-toggle','gps-btn','current-map-btn','fleet-count','save-plan-btn','load-plan-btn','import-csv-btn'].forEach(id=>$(id).disabled=value);
   $('optimize-btn').querySelector('span').textContent=value?'Finding the fastest route…':'Optimize route';render();
 }
 function metric(id,value,unit){$(id).replaceChildren(document.createTextNode(value),node('small','',unit));}
@@ -172,39 +175,74 @@ function renderResult(){
   $('result-title').textContent='Your route is ready';$('result-badge').textContent=result.optimal?'Minimum driving verified':'Feasible · optimality unproven';$('result-badge').className='result-badge success';
   const comparison=DispatchRoutes.compare(state,result);
   if(result.total_seconds>=3600){metric('total-time',`${Math.floor(mins(result.total_seconds)/60)}h ${mins(result.total_seconds)%60}`,'min');}else{metric('total-time',mins(result.total_seconds),'min');}
-  metric('distance',(result.distance_meters/1000).toFixed(1),'km');metric('saved-time',comparison.feasible?mins(comparison.saved_seconds):'—','min');
-  $('drive-detail').textContent=`${duration(result.drive_seconds)} drive + ${result.remaining_stop_ids.length*state.serviceMinutes} min at stops${result.waiting_seconds?` + ${duration(result.waiting_seconds)} waiting`:''}`;
+  metric('distance',(result.distance_meters/1000).toFixed(1),'km');$('time-metric-label').textContent=result.vehicle_count>1?'Fleet finish (longest route)':'Total route time';
+  metric('saved-time',comparison.feasible?mins(comparison.saved_seconds):'—','min');
+  $('drive-detail').textContent=`${result.vehicle_count>1?'Fleet total: ':''}${duration(result.drive_seconds)} drive + ${result.remaining_stop_ids.length*state.serviceMinutes} min at stops${result.waiting_seconds?` + ${duration(result.waiting_seconds)} waiting`:''}`;
   $('saved-detail').textContent=comparison.feasible?`${Math.abs(comparison.saved_percent).toFixed(1)}% ${comparison.saved_percent<0?'more':'less'} driving time`:'Entered order misses a time window';
-  $('result-note').textContent=`Entered order: ${(comparison.drive_seconds/60).toFixed(1)} min driving${comparison.feasible?'':' (infeasible windows)'} · Optimized: ${(result.drive_seconds/60).toFixed(1)} min${comparison.waiting_seconds?` · Entered-order waiting: ${duration(comparison.waiting_seconds)}`:''}`;
+  $('result-note').textContent=`${result.vehicle_count>1?'Same vehicle assignments · ':''}Entered order: ${(comparison.drive_seconds/60).toFixed(1)} min driving${comparison.feasible?'':' (infeasible windows)'} · Optimized: ${(result.drive_seconds/60).toFixed(1)} min${comparison.waiting_seconds?` · Entered-order waiting: ${duration(comparison.waiting_seconds)}`:''}`;
   $('planner-status').className='';$('planner-status').textContent=result.optimal?'Minimum driving time verified for these road estimates and constraints.':'Feasible route. Search limit reached; optimality is unproven.';
-  $('export-btn').disabled=false;renderItinerary();
+  $('export-btn').disabled=false;$('print-btn').disabled=false;renderVehicleLegend();renderItinerary();
 }
 function renderItinerary(){
-  $('itinerary').hidden=false;$('finish-time').textContent=`Finish at ${arrival(result.total_seconds)}`;$('itinerary-list').replaceChildren();
-  const rows=[{id:result.order[0],seq:0,time:0,description:result.current_position_mode?'Depart from current position':'Depart from depot'},...result.legs.map((leg,i)=>({id:leg.to_id,seq:leg.is_return?'⌂':i+1,time:leg.service_start_seconds,description:`${duration(leg.duration_seconds)} drive · ${(leg.distance_meters/1000).toFixed(1)} km${leg.is_return?' · Return to depot':` · ${state.serviceMinutes} min delivery${leg.waiting_seconds?` · arrive ${arrival(leg.arrival_seconds)}, wait ${duration(leg.waiting_seconds)}`:''}`}`}))];
-  rows.forEach(r=>{const row=node('div','itinerary-row');row.append(node('span','stop-number',r.seq||'⌂'));const details=node('div');details.append(node('strong','',pointById(r.id).name),node('p','',r.description));row.append(details,node('span','itinerary-time',arrival(r.time)));$('itinerary-list').append(row);});
+  $('itinerary').hidden=false;$('finish-time').textContent=`All finished by ${arrival(result.total_seconds)}`;$('itinerary-list').replaceChildren();
+  const routes=result.vehicle_routes||[result];
+  routes.forEach(route=>{
+    const heading=node('div','vehicle-heading');heading.style.borderColor=route.color||'#f36340';heading.append(node('strong','',route.vehicle_name||'Vehicle 1'),node('span','',`${route.stop_count??route.remaining_stop_ids.length} stops · load ${route.load??0} / ${route.capacity??'unlimited'} · ${duration(route.drive_seconds)} driving${route.legs.length?` · finish ${arrival(route.total_seconds)}`:' · Idle'}`));$('itinerary-list').append(heading);
+    if(!route.legs.length)return;
+    const rows=[{id:route.order[0],seq:'⌂',time:0,description:result.current_position_mode?'Depart from current position':'Depart from depot'},...route.legs.map((leg,i)=>({id:leg.to_id,seq:leg.is_return?'⌂':i+1,time:leg.service_start_seconds,description:`${duration(leg.duration_seconds)} drive · ${(leg.distance_meters/1000).toFixed(1)} km${leg.is_return?' · Return to depot':` · ${state.serviceMinutes} min delivery · demand ${pointById(leg.to_id).demand??1}${leg.waiting_seconds?` · arrive ${arrival(leg.arrival_seconds)}, wait ${duration(leg.waiting_seconds)}`:''}`}`}))];
+    rows.forEach(r=>{const row=node('div','itinerary-row');const badge=node('span','stop-number',r.seq);badge.style.color=route.color||'#f36340';row.append(badge);const details=node('div');details.append(node('strong','',pointById(r.id).name),node('p','',r.description));row.append(details,node('span','itinerary-time',arrival(r.time)));$('itinerary-list').append(row);});
+  });
 }
+function renderVehicleLegend(){
+  $('vehicle-legend').replaceChildren();if(!result||result.vehicle_count<2)return;
+  result.vehicle_routes.forEach(route=>{const item=node('span');const swatch=node('span','vehicle-swatch');swatch.style.backgroundColor=route.color;item.append(swatch,document.createTextNode(`${route.vehicle_name} (${route.stop_count})`));$('vehicle-legend').append(item);});
+}
+function renderVehicleSettings(){
+  $('fleet-count').value=String(state.vehicles.length);$('vehicle-settings').replaceChildren();
+  state.vehicles.forEach((vehicle,i)=>{const row=node('div','vehicle-setting');const nameLabel=node('label','',`Vehicle ${i+1} name`),name=node('input');name.value=vehicle.name;name.maxLength=80;name.required=true;name.disabled=busy;name.onchange=()=>{if(!name.value.trim()){name.value=vehicle.name;toast('Each vehicle needs a name.');return;}vehicle.name=name.value.trim();dirty('Vehicle updated. Optimize to refresh.');};nameLabel.append(name);
+    const capacityLabel=node('label','',`Capacity ${i+1}`),capacity=node('input');capacity.type='number';capacity.min='0';capacity.max='1000000';capacity.step='1';capacity.placeholder='Unlimited';capacity.value=vehicle.capacity??'';capacity.disabled=busy;capacity.onchange=()=>{if(!capacity.checkValidity()){capacity.reportValidity();capacity.value=vehicle.capacity??'';return;}vehicle.capacity=capacity.value===''?null:Number(capacity.value);dirty('Vehicle capacity changed. Optimize to refresh.');};capacityLabel.append(capacity);row.append(nameLabel,capacityLabel);$('vehicle-settings').append(row);});
+}
+$('fleet-count').onchange=e=>{state.vehicles=Array.from({length:Number(e.target.value)},(_,i)=>state.vehicles[i]||{id:`v${i+1}`,name:`Vehicle ${i+1}`,capacity:null});dirty('Fleet changed. Optimize to assign deliveries.');};
+async function apiFetch(url,options={}){const key=$('api-key').value;const response=await fetch(url,{...options,headers:{...options.headers,...(key?{'X-API-Key':key}:{})}});return response;}
 async function optimize(){
   if(busy)return;setPlacement(false);setBusy(true);$('planner-status').className='';$('planner-status').textContent='Fetching road times and solving the delivery order…';
   const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),90000);
   try{
     if(state.currentMode&&!state.currentPosition)throw Error('Set your current position using your location or the map first.');
-    const response=await fetch('/api/optimize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({depot:state.depot,stops:state.stops,return_to_depot:state.returnToDepot,service_minutes:state.serviceMinutes,start_time:state.startTime,current_position:state.currentMode?state.currentPosition:null,completed_stop_ids:state.currentMode?state.completedStopIds:[]}),signal:controller.signal});
-    const data=await response.json();if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:'Check your stop coordinates and try again.');
-    result=data;if(routeLayer)map.removeLayer(routeLayer);routeLayer=L.geoJSON(result.geometry,{style:{color:'#f36340',weight:5,opacity:.9,lineCap:'round',lineJoin:'round'}}).addTo(map);
+    const response=await apiFetch('/api/optimize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(DispatchPlans.payload(state)),signal:controller.signal});
+    const data=await response.json();if(!response.ok)throw Error(DispatchPlans.errorMessage(data));
+    result=data;if(routeLayer)map.removeLayer(routeLayer);routeLayer=L.geoJSON(result.geometry,{style:feature=>({color:feature?.properties?.color||'#f36340',weight:5,opacity:.9,lineCap:'round',lineJoin:'round'})}).addTo(map);
     routeLayer.bringToBack();map.invalidateSize({pan:false,animate:false});map.fitBounds(routeLayer.getBounds().extend(L.latLngBounds(result.matrix.ids.map(pointById).map(p=>[p.lat,p.lng]))),{padding:[55,60],animate:false});renderResult();
     const moved=result.snapped_locations.filter(p=>p.distance_meters>200);if(moved.length)toast(`${moved.length} pin${moved.length===1?' was':'s were'} snapped over 200 m to a drivable road.`);
   }catch(error){$('planner-status').className='error';$('planner-status').textContent=error.name==='AbortError'?'The request timed out. Try optimizing again.':error.message;toast($('planner-status').textContent);}
   finally{clearTimeout(timeout);setBusy(false);}
 }
 $('optimize-btn').onclick=optimize;
-$('export-btn').onclick=()=>{
-  if(!result)return;
-  [['google-links','google_maps'],['google-leg-links','google_maps_legs'],['apple-links','apple_maps']].forEach(([id,key])=>{
-    $(id).replaceChildren(...result.exports[key].map(item=>{const link=node('a','',item.label+(item.cue?` · ${item.cue} ↗`:''));link.href=item.url;link.target='_blank';link.rel='noopener noreferrer';return link;}));
-  });$('export-dialog').showModal();
-};
+function renderExportLinks(){
+  const route=result.vehicle_routes[Number($('export-vehicle').value)];
+  [['google-links','google_maps'],['google-leg-links','google_maps_legs'],['apple-links','apple_maps']].forEach(([id,key])=>{$(id).replaceChildren(...route.exports[key].map(item=>{const link=node('a','',item.label+(item.cue?` · ${item.cue} ↗`:''));link.href=item.url;link.target='_blank';link.rel='noopener noreferrer';return link;}));});
+  if(!route.legs.length)$('google-links').append(node('p','','No deliveries assigned to this vehicle.'));
+}
+$('export-btn').onclick=()=>{if(!result)return;$('export-vehicle').replaceChildren(...result.vehicle_routes.map((r,i)=>{const option=node('option','',r.vehicle_name);option.value=String(i);return option;}));$('export-vehicle').value='0';renderExportLinks();$('export-dialog').showModal();};
+$('export-vehicle').onchange=renderExportLinks;
 $('close-export').onclick=()=>$('export-dialog').close();
-function download(format){if(!result)return;const url=URL.createObjectURL(new Blob([result.exports[format]],{type:format==='csv'?'text/csv;charset=utf-8':'application/gpx+xml;charset=utf-8'}));const link=node('a');link.href=url;link.download=`dispatch-itinerary.${format}`;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);toast(`${format.toUpperCase()} exported.`);}
+function download(format){if(!result)return;const url=URL.createObjectURL(new Blob([result.vehicle_routes[Number($('export-vehicle').value)].exports[format]],{type:format==='csv'?'text/csv;charset=utf-8':'application/gpx+xml;charset=utf-8'}));const link=node('a');link.href=url;link.download=`dispatch-vehicle-${Number($('export-vehicle').value)+1}.${format}`;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);toast(`${format.toUpperCase()} exported.`);}
 $('csv-btn').onclick=()=>download('csv');$('gpx-btn').onclick=()=>download('gpx');
+let pendingPlan=null, importGeneration=0;
+function downloadText(text,name,type){const url=URL.createObjectURL(new Blob([text],{type}));const link=node('a');link.href=url;link.download=name;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+async function checkedRequest(url,value){const response=await apiFetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)});const data=await response.json();if(!response.ok)throw Error(DispatchPlans.errorMessage(data));return data;}
+$('save-plan-btn').onclick=async()=>{try{const data=await checkedRequest('/api/plan/validate',DispatchPlans.file(state));downloadText(JSON.stringify(data,null,2),'dispatch-plan.json','application/json');toast('Plan saved. API key and cached results were excluded.');}catch(error){toast(error.message);}};
+$('load-plan-btn').onclick=()=>{if(!busy)$('plan-file').click();};$('import-csv-btn').onclick=()=>{if(!busy)$('csv-file').click();};
+async function previewFile(file,kind){
+  const generation=++importGeneration;
+  pendingPlan=null;$('apply-import').disabled=true;$('import-errors').textContent='Validating file…';$('import-preview').replaceChildren();$('import-dialog').showModal();
+  try{if(file.size>100000)throw Error('File exceeds 100 KB.');const text=await file.text();let data;
+    if(kind==='csv'){const imported=await checkedRequest('/api/import/csv',{csv:text});data=await checkedRequest('/api/plan/validate',{...DispatchPlans.file(state),plan:{...DispatchPlans.payload(state),stops:imported.stops,completed_stop_ids:[]}});}else{let parsed;try{parsed=JSON.parse(text);}catch{throw Error('Invalid JSON file.');}data=await checkedRequest('/api/plan/validate',parsed);}
+    if(generation!==importGeneration||!$('import-dialog').open)return;
+    pendingPlan=DispatchPlans.restore(data);$('import-errors').textContent='';$('import-preview').append(node('strong','',`${pendingPlan.stops.length} stops · ${pendingPlan.vehicles.length} vehicle(s)`),...pendingPlan.stops.map(p=>node('p','',`${p.name} · ${p.lat.toFixed(4)}, ${p.lng.toFixed(4)} · demand ${p.demand}`)));$('apply-import').disabled=false;
+  }catch(error){if(generation===importGeneration&&$('import-dialog').open)$('import-errors').textContent=error.message;}
+}
+$('plan-file').onchange=e=>{const file=e.target.files[0];if(file)previewFile(file,'json');e.target.value='';};$('csv-file').onchange=e=>{const file=e.target.files[0];if(file)previewFile(file,'csv');e.target.value='';};
+$('import-dialog').addEventListener('close',()=>{importGeneration++;pendingPlan=null;});$('close-import').onclick=()=>$('import-dialog').close();$('apply-import').onclick=()=>{if(!pendingPlan||busy)return;state=pendingPlan;pendingPlan=null;$('import-dialog').close();setPlacement(false);dirty('Plan loaded. Optimize to fetch current road estimates.');fit();};
+$('print-btn').onclick=()=>{if(!result)return;$('print-frame').srcdoc=result.driver_sheet_html;$('print-dialog').showModal();};$('close-print').onclick=()=>$('print-dialog').close();$('print-now').onclick=()=>{$('print-frame').contentWindow.focus();$('print-frame').contentWindow.print();};
 render();fit();optimize();

@@ -1,6 +1,8 @@
-from itertools import permutations
 import random
+from itertools import permutations
+
 import pytest
+
 from app.solver import solve_route
 
 
@@ -10,8 +12,10 @@ def test_exact_directed_cost_matches_exhaustive_search(closed, seed):
     rng = random.Random(seed)
     n = 6
     matrix = [[0 if i == j else rng.randrange(1, 2000) / 10 for j in range(n)] for i in range(n)]
+
     def cost(order):
         return sum(round(matrix[a][b] * 1000) for a, b in zip(order, order[1:]))
+
     expected = min(cost([0, *p] + ([0] if closed else [])) for p in permutations(range(1, n)))
     result = solve_route(matrix, closed)
     assert result["optimal"]

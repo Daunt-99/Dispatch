@@ -1,0 +1,65 @@
+# Both datasets cover Luxembourg. Change BOTH URLs together for another region.
+services:
+  dispatch:
+    build: .
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      OSRM_URL: http://osrm:5000
+      PHOTON_URL: http://photon:2322
+      DISPATCH_API_KEY: ${DISPATCH_API_KEY:-}
+      DISPATCH_RATE_LIMIT: ${DISPATCH_RATE_LIMIT:-60}
+      DISPATCH_OPTIMIZE_LIMIT: ${DISPATCH_OPTIMIZE_LIMIT:-10}
+    depends_on:
+      osrm: {condition: service_started}
+      photon: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/health', timeout=5)"]
+      interval: 15s
+      timeout: 6s
+      retries: 5
+    restart: unless-stopped
+  prepare:
+    profiles: [prepare]
+    build: .
+    user: "0:0"
+    entrypoint: ["python", "/prepare_data.py"]
+    volumes:
+      - ./scripts/prepare_data.py:/prepare_data.py:ro
+      - osrm-data:/roads
+      - photon-data:/geocoder
+    environment:
+      PBF_URL: ${PBF_URL:-https://download.geofabrik.de/europe/luxembourg-latest.osm.pbf}
+      PHOTON_DB_URL: ${PHOTON_DB_URL:-https://download1.graphhopper.com/public/europe/luxemburg/photon-db-luxemburg-1.0-latest.tar.bz2}
+  osrm-prepare:
+    profiles: [prepare]
+    image: ghcr.io/project-osrm/osrm-backend:v26.10.0
+    volumes: [osrm-data:/data]
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        if [ ! -f /data/ready ]; then
+          osrm-extract -p /opt/car.lua /data/region.osm.pbf
+          osrm-partition /data/region.osrm
+          osrm-customize /data/region.osrm
+          touch /data/ready
+        fi
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend:v26.10.0
+    volumes: [osrm-data:/data:ro]
+    command: [osrm-routed, --algorithm, mld, /data/region.osrm]
+    restart: unless-stopped
+  photon:
+    build: deploy/photon
+    volumes: [photon-data:/data]
+    environment:
+      JAVA_TOOL_OPTIONS: ${PHOTON_JAVA_OPTIONS:--Xms256m -Xmx1g}
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:2322/api/?q=Luxembourg&limit=1"]
+      interval: 15s
+      timeout: 10s
+      start_period: 120s
+      retries: 20
+    restart: unless-stopped
+volumes:
+  osrm-data:
+  photon-data:

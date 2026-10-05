@@ -39,3 +39,20 @@ test('a reordered feasible baseline can beat an unproven solution; savings are s
   assert.equal(compare(state,unproven).saved_seconds,-40);
   assert.ok(compare(state,unproven).saved_percent<0);
 });
+const Plans=require('../app/static/plan-utils.js');
+test('plan save/load includes full active plan and excludes keys and results',()=>{
+  const active={...state,vehicles:[{id:'v1',name:'A',capacity:5}],currentMode:true,currentPosition:{id:'c',name:'Current',lat:41,lng:-87},completedStopIds:['a'],apiKey:'secret',result:{stale:true}};
+  const file=Plans.file(active);assert.equal(file.version,1);assert.equal(file.plan.vehicles[0].capacity,5);
+  assert.deepEqual(file.plan.completed_stop_ids,['a']);assert.equal(file.plan.current_position.id,'c');
+  assert.ok(!JSON.stringify(file).includes('secret'));assert.ok(!JSON.stringify(file).includes('stale'));
+  assert.deepEqual(Plans.restore(file).vehicles,active.vehicles);assert.throws(()=>Plans.restore({version:2}),/Unsupported/);
+});
+test('row errors remain readable and structured validation is explicit',()=>{
+  assert.match(Plans.errorMessage({detail:{message:'Rejected',rows:[{row:3,field:'lat',message:'Invalid'}]}}),/Row 3 · lat: Invalid/);
+  assert.match(Plans.errorMessage({detail:[{loc:['body','plan'],msg:'Required'}]}),/body.plan: Required/);
+});
+test('fleet comparison holds assigned split fixed and sums directed costs',()=>{
+  const fleet={...result,drive_seconds:1440,vehicle_routes:[{...result,order:['d','a','d'],remaining_stop_ids:['a'],drive_seconds:720},{...result,order:['d','b','d'],remaining_stop_ids:['b'],drive_seconds:720}]};
+  assert.equal(compare(state,fleet).drive_seconds,1440);assert.equal(compare(state,fleet).saved_seconds,0);
+  const idle={...result,order:['d'],remaining_stop_ids:[],drive_seconds:0};assert.equal(compare(state,idle).drive_seconds,0);
+});

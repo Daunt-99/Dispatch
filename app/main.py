@@ -3,89 +3,44 @@ import os
 import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager
-from pathlib import Path
 from math import isfinite
+from pathlib import Path
+from typing import Any
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
-from .solver import solve_route, schedule_route, SolverTimeout
 from .exports import route_exports
+from .files import CsvImport, PlanFile, import_csv
+from .fleet import COLORS, solve_fleet
 from .geocoding import search_places
+from .models import Location as Location
+from .models import OptimizeRequest, seconds
+from .printing import driver_sheet
+from .security import protect_api
+from .solver import InfeasibleRoute, SolverTimeout, schedule_route, solve_route
 
 STATIC = Path(__file__).parent / "static"
 OSRM_URL = os.getenv("OSRM_URL", "https://router.project-osrm.org").rstrip("/")
-cache = OrderedDict()
+cache: OrderedDict[tuple, tuple[float, Any]] = OrderedDict()
 gate = asyncio.Semaphore(4)
 
 
 @asynccontextmanager
 async def lifespan(app):
-    async with httpx.AsyncClient(timeout=25, headers={"User-Agent": "DispatchRoutePlanner/1.0"}) as client:
+    async with httpx.AsyncClient(
+        timeout=25, headers={"User-Agent": "DispatchRoutePlanner/1.0"}
+    ) as client:
         app.state.client = client
         yield
 
 
 app = FastAPI(title="Dispatch route optimizer", lifespan=lifespan)
+app.middleware("http")(protect_api)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
-
-
-class TimeWindow(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    opens: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
-    closes: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
-
-    @model_validator(mode="after")
-    def same_day(self):
-        if self.opens > self.closes:
-            raise ValueError("Time windows must open before they close on the same day; overnight windows are unsupported.")
-        return self
-
-
-def seconds(clock):
-    h, m = map(int, clock.split(":"))
-    return h * 3600 + m * 60
-
-
-class Location(BaseModel):
-    model_config = ConfigDict(allow_inf_nan=False, extra="forbid")
-    id: str = Field(min_length=1, max_length=80)
-    name: str = Field(min_length=1, max_length=120)
-    lat: float = Field(ge=-90, le=90)
-    lng: float = Field(ge=-180, le=180)
-    address: str = Field(default="", max_length=300)
-    time_window: TimeWindow | None = None
-
-
-class OptimizeRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    depot: Location
-    stops: list[Location] = Field(min_length=1, max_length=10)
-    return_to_depot: bool = True
-    service_minutes: int = Field(default=3, ge=0, le=60)
-    start_time: str = Field(default="09:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
-    current_position: Location | None = None
-    completed_stop_ids: list[str] = Field(default_factory=list, max_length=10)
-
-    @model_validator(mode="after")
-    def unique_ids(self):
-        ids = [self.depot.id] + [s.id for s in self.stops] + ([self.current_position.id] if self.current_position else [])
-        if len(ids) != len(set(ids)):
-            raise ValueError("Each location needs a unique ID.")
-        if self.depot.time_window or (self.current_position and self.current_position.time_window):
-            raise ValueError("Time windows apply to delivery stops only.")
-        if not self.current_position and (len(self.stops) < 2 or self.completed_stop_ids):
-            raise ValueError("Plan 2–10 stops, or set a current position to reoptimize remaining deliveries.")
-        completed = set(self.completed_stop_ids)
-        if len(completed) != len(self.completed_stop_ids) or not completed.issubset({s.id for s in self.stops}):
-            raise ValueError("Completed stop IDs must be unique delivery IDs.")
-        if len(completed) == len(self.stops):
-            raise ValueError("All deliveries are completed. There are no remaining stops to optimize.")
-        return self
 
 
 async def osrm(service, coordinates, **params):
@@ -96,11 +51,16 @@ async def osrm(service, coordinates, **params):
         return cached[1]
     for attempt in range(2):
         try:
-            response = await app.state.client.get(f"{OSRM_URL}/{service}/v1/driving/{coordinates}", params=params)
+            response = await app.state.client.get(
+                f"{OSRM_URL}/{service}/v1/driving/{coordinates}", params=params
+            )
             response.raise_for_status()
             data = response.json()
             if data.get("code") != "Ok":
-                raise HTTPException(422, "These locations cannot be connected by road. Move the pins closer to drivable roads.")
+                raise HTTPException(
+                    422,
+                    "These locations cannot be connected by road. Move the pins closer to drivable roads.",
+                )
             cache[key] = (time.monotonic(), data)
             cache.move_to_end(key)
             while len(cache) > 64:
@@ -108,7 +68,9 @@ async def osrm(service, coordinates, **params):
             return data
         except (httpx.HTTPError, ValueError):
             if attempt:
-                raise HTTPException(502, "The road-routing service is unavailable. Please try again shortly.")
+                raise HTTPException(
+                    502, "The road-routing service is unavailable. Please try again shortly."
+                )
             await asyncio.sleep(0.4)
 
 
@@ -123,7 +85,7 @@ def index():
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "solver": "Google OR-Tools CP-SAT", "routing": "OSRM"}
+    return {"status": "ok", "solver": "Google OR-Tools CP-SAT / RoutingModel", "routing": "OSRM"}
 
 
 @app.get("/api/places")
@@ -140,69 +102,310 @@ async def optimize(payload: OptimizeRequest):
         if payload.current_position and payload.return_to_depot:
             end_index = len(points)
             points.append(payload.depot)
-        windows = [((seconds(p.time_window.opens) - seconds(payload.start_time)),
-                    (seconds(p.time_window.closes) - seconds(payload.start_time)))
-                   if p.time_window else None for p in points]
+        windows = [
+            (
+                (seconds(p.time_window.opens) - seconds(payload.start_time)),
+                (seconds(p.time_window.closes) - seconds(payload.start_time)),
+            )
+            if p.time_window
+            else None
+            for p in points
+        ]
         table = await osrm("table", coordinates(points), annotations="duration,distance")
         durations = table.get("durations")
         distances = table.get("distances")
         n = len(points)
-        if any(not isinstance(matrix, list) or len(matrix) != n
-               or any(not isinstance(row, list) or len(row) != n for row in matrix)
-               for matrix in (durations, distances)):
+        if any(
+            not isinstance(matrix, list)
+            or len(matrix) != n
+            or any(not isinstance(row, list) or len(row) != n for row in matrix)
+            for matrix in (durations, distances)
+        ):
             raise HTTPException(502, "The routing service returned incomplete road data.")
-        if any(v is None for row in durations for v in row) or any(v is None for row in distances for v in row):
-            raise HTTPException(422, "A stop is on a disconnected road network. Move that pin to a reachable road.")
-        if any(not isinstance(v, (int, float)) or not isfinite(v) or v < 0
-               for matrix in (durations, distances) for row in matrix for v in row):
-            raise HTTPException(502, "The routing service returned invalid road durations or distances.")
+        if any(v is None for row in durations for v in row) or any(
+            v is None for row in distances for v in row
+        ):
+            raise HTTPException(
+                422, "A stop is on a disconnected road network. Move that pin to a reachable road."
+            )
+        if any(
+            not isinstance(v, (int, float)) or not isfinite(v) or v < 0
+            for matrix in (durations, distances)
+            for row in matrix
+            for v in row
+        ):
+            raise HTTPException(
+                502, "The routing service returned invalid road durations or distances."
+            )
         snaps = table.get("sources", [])
         if any(p.get("distance", 0) > 5000 for p in snaps):
-            raise HTTPException(422, "A pin is more than 5 km from a drivable road. Move it closer to a road.")
+            raise HTTPException(
+                422, "A pin is more than 5 km from a drivable road. Move it closer to a road."
+            )
+        if len(payload.vehicles) > 1:
+            return await optimize_fleet(
+                payload, points, durations, distances, windows, end_index, snaps
+            )
+        capacity = payload.vehicles[0].capacity
+        if capacity is not None and sum(p.demand for p in remaining) > capacity:
+            raise HTTPException(422, "No feasible route: delivery demand exceeds vehicle capacity.")
         try:
-            result = await run_in_threadpool(solve_route, durations, payload.return_to_depot,
-                                            windows, payload.service_minutes * 60, end_index,
-                                            bool(payload.current_position))
+            result = await run_in_threadpool(
+                solve_route,
+                durations,
+                payload.return_to_depot,
+                windows,
+                payload.service_minutes * 60,
+                end_index,
+                bool(payload.current_position),
+            )
         except SolverTimeout as exc:
             raise HTTPException(503, str(exc))
         except ValueError as exc:
             raise HTTPException(422, str(exc))
         order = result["order"]
-        original = [0, *range(1, 1 + len(remaining))] + ([end_index] if payload.return_to_depot else [])
-        route = await osrm("route", coordinates([points[i] for i in order]), overview="full", geometries="geojson", steps="false", continue_straight="false")
-        roads = route.get("routes", [])
-        geometry = roads[0].get("geometry", {}) if roads else {}
-        coords = geometry.get("coordinates")
-        if (geometry.get("type") != "LineString" or not isinstance(coords, list) or len(coords) < 2
-                or any(not isinstance(p, list) or len(p) < 2
-                       or any(not isinstance(v, (int, float)) or not isfinite(v) for v in p[:2])
-                       for p in coords)):
-            raise HTTPException(502, "The routing service returned incomplete road geometry.")
-        road = roads[0]
+        original = [0, *range(1, 1 + len(remaining))] + (
+            [end_index] if payload.return_to_depot else []
+        )
+        route = await osrm(
+            "route",
+            coordinates([points[i] for i in order]),
+            overview="full",
+            geometries="geojson",
+            steps="false",
+            continue_straight="false",
+        )
+        road = {"geometry": checked_geometry(route)}
         baseline = sum(durations[a][b] for a, b in zip(original, original[1:]))
         drive = sum(durations[a][b] for a, b in zip(order, order[1:]))
         legs = []
-        schedule = schedule_route(order, durations, windows, payload.service_minutes * 60, end_index)
+        schedule = schedule_route(
+            order, durations, windows, payload.service_minutes * 60, end_index
+        )
         for scheduled in schedule["legs"]:
             a, b = scheduled["from_index"], scheduled["to_index"]
-            legs.append({**scheduled, "from_id": points[a].id, "to_id": points[b].id,
-                         "duration_seconds": durations[a][b], "distance_meters": distances[a][b],
-                         "is_return": payload.return_to_depot and b == end_index})
-        baseline_schedule = schedule_route(original, durations, windows, payload.service_minutes * 60, end_index)
+            legs.append(
+                {
+                    **scheduled,
+                    "from_id": points[a].id,
+                    "to_id": points[b].id,
+                    "duration_seconds": durations[a][b],
+                    "distance_meters": distances[a][b],
+                    "is_return": payload.return_to_depot and b == end_index,
+                }
+            )
+        baseline_schedule = schedule_route(
+            original, durations, windows, payload.service_minutes * 60, end_index
+        )
         savings = baseline - drive if result["baseline_feasible"] else None
-        response = {**result, "order": [points[i].id for i in order], "legs": legs,
-                "geometry": road["geometry"], "drive_seconds": drive,
-                "distance_meters": sum(distances[a][b] for a, b in zip(order, order[1:])),
-                "total_seconds": schedule["total_seconds"], "baseline_seconds": baseline,
-                "baseline_total_seconds": baseline_schedule["total_seconds"],
-                "waiting_seconds": sum(leg["waiting_seconds"] for leg in legs),
-                "saved_seconds": savings,
-                "saved_percent": round(100 * savings / baseline, 1) if savings is not None and baseline else (0 if savings is not None else None),
-                "matrix": {"ids": [p.id for p in points], "durations": durations},
-                "remaining_stop_ids": [p.id for p in remaining], "start_time": payload.start_time,
-                "current_position_mode": bool(payload.current_position),
-                "source": "OSRM driving · OpenStreetMap", "live_traffic": False,
-                "snapped_locations": [{"id": p.id, "lat": snap["location"][1], "lng": snap["location"][0],
-                                       "distance_meters": snap.get("distance", 0)} for p, snap in zip(points, snaps)]}
-        response["exports"] = route_exports(points, response, payload.start_time, payload.service_minutes)
+        response = {
+            **result,
+            "order": [points[i].id for i in order],
+            "legs": legs,
+            "geometry": road["geometry"],
+            "drive_seconds": drive,
+            "distance_meters": sum(distances[a][b] for a, b in zip(order, order[1:])),
+            "total_seconds": schedule["total_seconds"],
+            "baseline_seconds": baseline,
+            "baseline_total_seconds": baseline_schedule["total_seconds"],
+            "waiting_seconds": sum(leg["waiting_seconds"] for leg in legs),
+            "saved_seconds": savings,
+            "saved_percent": round(100 * savings / baseline, 1)
+            if savings is not None and baseline
+            else (0 if savings is not None else None),
+            "matrix": {"ids": [p.id for p in points], "durations": durations},
+            "remaining_stop_ids": [p.id for p in remaining],
+            "start_time": payload.start_time,
+            "current_position_mode": bool(payload.current_position),
+            "source": "OSRM driving · OpenStreetMap",
+            "live_traffic": False,
+            "snapped_locations": [
+                {
+                    "id": p.id,
+                    "lat": snap["location"][1],
+                    "lng": snap["location"][0],
+                    "distance_meters": snap.get("distance", 0),
+                }
+                for p, snap in zip(points, snaps)
+            ],
+        }
+        response["exports"] = route_exports(
+            points, response, payload.start_time, payload.service_minutes
+        )
+        vehicle = payload.vehicles[0]
+        vehicle_route = {
+            **response,
+            "vehicle_id": vehicle.id,
+            "vehicle_name": vehicle.name,
+            "color": COLORS[0],
+            "load": sum(p.demand for p in remaining),
+            "capacity": vehicle.capacity,
+            "stop_count": len(remaining),
+        }
+        response["vehicle_routes"] = [vehicle_route]
+        response["vehicle_count"] = 1
+        response["driver_sheet_html"] = driver_sheet(
+            points,
+            [vehicle_route],
+            payload.start_time,
+            payload.service_minutes,
+            response["optimal"],
+        )
         return response
+
+
+async def optimize_fleet(payload, points, durations, distances, windows, end_index, snaps):
+    try:
+        solution = await run_in_threadpool(
+            solve_fleet,
+            durations,
+            [v.capacity for v in payload.vehicles],
+            [p.demand for p in points],
+            windows,
+            payload.service_minutes * 60,
+            payload.return_to_depot,
+            end_index,
+        )
+    except SolverTimeout as exc:
+        raise HTTPException(503, str(exc))
+    except InfeasibleRoute as exc:
+        raise HTTPException(422, str(exc))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    routes = []
+    for vehicle, solved, color in zip(payload.vehicles, solution["routes"], COLORS):
+        order = solved["order"]
+        schedule = schedule_route(
+            order, durations, windows, payload.service_minutes * 60, end_index
+        )
+        legs = [
+            {
+                **leg,
+                "from_id": points[leg["from_index"]].id,
+                "to_id": points[leg["to_index"]].id,
+                "duration_seconds": durations[leg["from_index"]][leg["to_index"]],
+                "distance_meters": distances[leg["from_index"]][leg["to_index"]],
+                "is_return": payload.return_to_depot and leg["to_index"] == end_index,
+            }
+            for leg in schedule["legs"]
+        ]
+        geometry = {"type": "LineString", "coordinates": []}
+        if legs:
+            road = await osrm(
+                "route",
+                coordinates([points[i] for i in order]),
+                overview="full",
+                geometries="geojson",
+                steps="false",
+                continue_straight="false",
+            )
+            geometry = checked_geometry(road)
+        stop_ids = [points[i].id for i in order[1:] if i != end_index]
+        original = [0, *[i for i, p in enumerate(points) if p.id in stop_ids]] + (
+            [end_index] if payload.return_to_depot and stop_ids else []
+        )
+        baseline = sum(durations[a][b] for a, b in zip(original, original[1:]))
+        baseline_schedule = schedule_route(
+            original, durations, windows, payload.service_minutes * 60, end_index
+        )
+        route = {
+            **solved,
+            "order": [points[i].id for i in order],
+            "legs": legs,
+            "geometry": geometry,
+            "vehicle_id": vehicle.id,
+            "vehicle_name": vehicle.name,
+            "color": color,
+            "total_seconds": schedule["total_seconds"],
+            "waiting_seconds": sum(leg["waiting_seconds"] for leg in legs),
+            "distance_meters": sum(leg["distance_meters"] for leg in legs),
+            "baseline_seconds": baseline,
+            "baseline_feasible": baseline_schedule["feasible"],
+            "remaining_stop_ids": stop_ids,
+            "matrix": {"ids": [p.id for p in points], "durations": durations},
+        }
+        route["exports"] = route_exports(points, route, payload.start_time, payload.service_minutes)
+        routes.append(route)
+    baseline = sum(r["baseline_seconds"] for r in routes)
+    drive = sum(r["drive_seconds"] for r in routes)
+    feasible = all(r["baseline_feasible"] for r in routes)
+    savings = baseline - drive if feasible else None
+    return {
+        "vehicle_routes": routes,
+        "vehicle_count": len(routes),
+        "optimal": solution["optimal"],
+        "solver_seconds": solution["solver_seconds"],
+        "solver_status": solution["solver_status"],
+        "drive_seconds": drive,
+        "total_seconds": max(r["total_seconds"] for r in routes),
+        "distance_meters": sum(r["distance_meters"] for r in routes),
+        "waiting_seconds": sum(r["waiting_seconds"] for r in routes),
+        "baseline_seconds": baseline,
+        "baseline_feasible": feasible,
+        "saved_seconds": savings,
+        "saved_percent": 100 * savings / baseline
+        if savings is not None and baseline
+        else (0 if savings is not None else None),
+        "matrix": {"ids": [p.id for p in points], "durations": durations},
+        "remaining_stop_ids": [p.id for p in points[1:] if p.id != payload.depot.id],
+        "order": [points[0].id] + [id for r in routes for id in r["remaining_stop_ids"]],
+        "geometry": {
+            "type": "FeatureCollection",
+            "features": [
+                {"type": "Feature", "geometry": r["geometry"], "properties": {"color": r["color"]}}
+                for r in routes
+                if r["legs"]
+            ],
+        },
+        "start_time": payload.start_time,
+        "current_position_mode": bool(payload.current_position),
+        "source": "OSRM driving · OpenStreetMap",
+        "live_traffic": False,
+        "snapped_locations": [
+            {
+                "id": p.id,
+                "lat": snap["location"][1],
+                "lng": snap["location"][0],
+                "distance_meters": snap.get("distance", 0),
+            }
+            for p, snap in zip(points, snaps)
+        ],
+        "driver_sheet_html": driver_sheet(
+            points, routes, payload.start_time, payload.service_minutes, solution["optimal"]
+        ),
+    }
+
+
+def checked_geometry(road):
+    routes = road.get("routes", [])
+    geometry = routes[0].get("geometry", {}) if routes else {}
+    coords = geometry.get("coordinates")
+    if (
+        geometry.get("type") != "LineString"
+        or not isinstance(coords, list)
+        or len(coords) < 2
+        or any(
+            not isinstance(p, list)
+            or len(p) < 2
+            or any(not isinstance(v, (int, float)) or not isfinite(v) for v in p[:2])
+            for p in coords
+        )
+    ):
+        raise HTTPException(502, "The routing service returned incomplete road geometry.")
+    return geometry
+
+
+@app.post("/api/import/csv")
+def import_stops(payload: CsvImport):
+    result = import_csv(payload.csv)
+    if result["errors"]:
+        raise HTTPException(
+            422,
+            {"message": "CSV import rejected; no stops were changed.", "rows": result["errors"]},
+        )
+    return result
+
+
+@app.post("/api/plan/validate")
+def validate_plan(payload: PlanFile):
+    return payload.model_dump()

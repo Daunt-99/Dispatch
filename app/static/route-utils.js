@@ -7,6 +7,11 @@
     const next=stops.slice(),[moved]=next.splice(from,1);next.splice(to,0,moved);return next;
   }
   function compare(state,result){
+    if(result.vehicle_routes?.length>1){
+      const parts=result.vehicle_routes.map(r=>compare(state,r));const drive=parts.reduce((s,p)=>s+p.drive_seconds,0),feasible=parts.every(p=>p.feasible);
+      return {drive_seconds:drive,total_seconds:Math.max(...parts.map(p=>p.total_seconds)),waiting_seconds:parts.reduce((s,p)=>s+p.waiting_seconds,0),feasible,saved_seconds:feasible?drive-result.drive_seconds:null,saved_percent:feasible?(drive?100*(drive-result.drive_seconds)/drive:0):null};
+    }
+    if(result.remaining_stop_ids.length===0)return {drive_seconds:0,total_seconds:0,waiting_seconds:0,feasible:true,saved_seconds:0,saved_percent:0};
     const remaining=state.stops.filter(p=>result.remaining_stop_ids.includes(p.id));
     const order=[result.order[0],...remaining.map(p=>p.id),...(state.returnToDepot?[state.depot.id]:[])];
     const index=new Map(result.matrix.ids.map((id,i)=>[id,i]));

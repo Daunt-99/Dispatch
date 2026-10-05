@@ -1,4 +1,5 @@
 """Ordered exports; navigation providers recalculate their own road routes."""
+
 import csv
 import io
 from urllib.parse import urlencode
@@ -19,32 +20,109 @@ def route_exports(points, result, start_time, service_minutes):
     google = []
     # Three waypoints per section stays within Google's mobile-browser limit.
     for start in range(0, len(ordered) - 1, 4):
-        section = ordered[start:start + 5]
-        params = {"api": "1", "origin": coord(section[0]), "destination": coord(section[-1]), "travelmode": "driving"}
+        section = ordered[start : start + 5]
+        params = {
+            "api": "1",
+            "origin": coord(section[0]),
+            "destination": coord(section[-1]),
+            "travelmode": "driving",
+        }
         if len(section) > 2:
             params["waypoints"] = "|".join(coord(p) for p in section[1:-1])
-        count = sum(p.id in {leg["to_id"] for leg in result["legs"] if not leg["is_return"]} for p in section[1:])
-        google.append({"label": f"{section[0].name} → {section[-1].name} ({count} {'stop' if count == 1 else 'stops'})",
-                       "cue": "Opens in Google Maps",
-                       "url": "https://www.google.com/maps/dir/?" + urlencode(params)})
+        count = sum(
+            p.id in {leg["to_id"] for leg in result["legs"] if not leg["is_return"]}
+            for p in section[1:]
+        )
+        google.append(
+            {
+                "label": f"{section[0].name} → {section[-1].name} ({count} {'stop' if count == 1 else 'stops'})",
+                "cue": "Opens in Google Maps",
+                "url": "https://www.google.com/maps/dir/?" + urlencode(params),
+            }
+        )
     apple, google_legs = [], []
     for i, (a, b) in enumerate(zip(ordered, ordered[1:]), 1):
         label = f"{i}. {a.name} → {b.name}"
-        apple.append({"label": label, "url": "https://maps.apple.com/?" + urlencode({"saddr": coord(a), "daddr": coord(b), "dirflg": "d"})})
-        google_legs.append({"label": label, "url": "https://www.google.com/maps/dir/?" + urlencode({"api": "1", "origin": coord(a), "destination": coord(b), "travelmode": "driving"})})
+        apple.append(
+            {
+                "label": label,
+                "url": "https://maps.apple.com/?"
+                + urlencode({"saddr": coord(a), "daddr": coord(b), "dirflg": "d"}),
+            }
+        )
+        google_legs.append(
+            {
+                "label": label,
+                "url": "https://www.google.com/maps/dir/?"
+                + urlencode(
+                    {
+                        "api": "1",
+                        "origin": coord(a),
+                        "destination": coord(b),
+                        "travelmode": "driving",
+                    }
+                ),
+            }
+        )
     output = io.StringIO(newline="")
     writer = csv.writer(output)
-    writer.writerow(["Sequence", "Location", "Latitude", "Longitude", "Arrival", "Service start", "Wait minutes", "Drive minutes", "Distance km", "Service minutes", "Window opens", "Window closes"])
-    safe = lambda value: "'" + value if value.lstrip().startswith(("=", "+", "-", "@")) or value.startswith(("\t", "\r", "\n")) else value
+    writer.writerow(
+        [
+            "Sequence",
+            "Location",
+            "Latitude",
+            "Longitude",
+            "Arrival",
+            "Service start",
+            "Wait minutes",
+            "Drive minutes",
+            "Distance km",
+            "Service minutes",
+            "Window opens",
+            "Window closes",
+        ]
+    )
+    safe = lambda value: (
+        "'" + value
+        if value.lstrip().startswith(("=", "+", "-", "@")) or value.startswith(("\t", "\r", "\n"))
+        else value
+    )
     first = ordered[0]
-    writer.writerow([0, safe(first.name), first.lat, first.lng, clock(start_time, 0), clock(start_time, 0), 0, 0, 0, 0, "", ""])
+    writer.writerow(
+        [
+            0,
+            safe(first.name),
+            first.lat,
+            first.lng,
+            clock(start_time, 0),
+            clock(start_time, 0),
+            0,
+            0,
+            0,
+            0,
+            "",
+            "",
+        ]
+    )
     for i, leg in enumerate(result["legs"], 1):
         p = by_id[leg["to_id"]]
         window = p.time_window
-        writer.writerow([i, safe(p.name), p.lat, p.lng, clock(start_time, leg["arrival_seconds"]),
-                         clock(start_time, leg["service_start_seconds"]), round(leg["waiting_seconds"] / 60, 3),
-                         round(leg["duration_seconds"] / 60, 3), round(leg["distance_meters"] / 1000, 3),
-                         0 if leg["is_return"] else service_minutes, window.opens if window else "", window.closes if window else ""])
+        writer.writerow(
+            [
+                i,
+                safe(p.name),
+                p.lat,
+                p.lng,
+                clock(start_time, leg["arrival_seconds"]),
+                clock(start_time, leg["service_start_seconds"]),
+                round(leg["waiting_seconds"] / 60, 3),
+                round(leg["duration_seconds"] / 60, 3),
+                round(leg["distance_meters"] / 1000, 3),
+                0 if leg["is_return"] else service_minutes,
+                window.opens if window else "",
+                window.closes if window else "",
+            ]
+        )
     ns = "http://www.topografix.com/GPX/1/1"
     ET.register_namespace("", ns)
     tag = lambda name: f"{{{ns}}}{name}"
@@ -59,5 +137,10 @@ def route_exports(points, result, start_time, service_minutes):
     seg = ET.SubElement(trk, tag("trkseg"))
     for lng, lat, *_ in result["geometry"]["coordinates"]:
         ET.SubElement(seg, tag("trkpt"), lat=str(lat), lon=str(lng))
-    return {"google_maps": google, "google_maps_legs": google_legs, "apple_maps": apple,
-            "csv": "\ufeff" + output.getvalue(), "gpx": ET.tostring(root, encoding="unicode", xml_declaration=True)}
+    return {
+        "google_maps": google,
+        "google_maps_legs": google_legs,
+        "apple_maps": apple,
+        "csv": "\ufeff" + output.getvalue(),
+        "gpx": ET.tostring(root, encoding="unicode", xml_declaration=True),
+    }

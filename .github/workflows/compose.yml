@@ -1,0 +1,25 @@
+name: Regional Docker stack
+on:
+  push:
+    paths: ['compose.yaml', 'Dockerfile', 'deploy/**', 'scripts/prepare_data.py', 'scripts/compose_smoke.py', '.github/workflows/compose.yml', 'requirements.txt']
+  pull_request:
+    paths: ['compose.yaml', 'Dockerfile', 'deploy/**', 'scripts/prepare_data.py', 'scripts/compose_smoke.py', '.github/workflows/compose.yml', 'requirements.txt']
+  workflow_dispatch:
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config --quiet
+      - run: docker compose --profile prepare run --rm prepare
+      - run: docker compose --profile prepare run --rm osrm-prepare
+      - run: docker compose up --build --wait --wait-timeout 300
+      - run: docker compose cp scripts/compose_smoke.py dispatch:/tmp/compose_smoke.py
+      - run: docker compose exec -T dispatch python /tmp/compose_smoke.py
+      - name: Startup logs
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Stop test containers
+        if: always()
+        run: docker compose down -v
