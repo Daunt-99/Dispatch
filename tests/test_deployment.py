@@ -1,10 +1,47 @@
 import io
+import json
+import os
+import subprocess
 import tarfile
 from pathlib import Path
 
 import pytest
 
 from scripts import compose_smoke, prepare_data
+
+
+@pytest.mark.parametrize("port, expected", [(None, "8000"), ("10000", "10000"), ("", "8000")])
+def test_container_uses_platform_port_and_preserves_local_default(tmp_path, port, expected):
+    root = Path(__file__).parents[1]
+    command = next(
+        line[4:]
+        for line in (root / "Dockerfile").read_text().splitlines()
+        if line.startswith("CMD ")
+    )
+    launcher = tmp_path / "uvicorn"
+    launcher.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    launcher.chmod(0o755)
+    env = os.environ.copy()
+    env["PATH"] = f"{tmp_path}:{env['PATH']}"
+    env.pop("PORT", None)
+    if port is not None:
+        env["PORT"] = port
+    result = subprocess.run(
+        json.loads(command), env=env, capture_output=True, text=True, check=True
+    )
+    assert result.stdout.splitlines() == ["app.main:app", "--host", "0.0.0.0", "--port", expected]
+
+
+def test_render_is_free_single_service_with_health_and_real_providers():
+    root = Path(__file__).parents[1]
+    config = (root / "render.yaml").read_text()
+    assert config.count("type: web") == 1
+    assert "plan: free" in config and "runtime: docker" in config
+    assert "healthCheckPath: /api/health" in config
+    assert "autoDeployTrigger: checksPass" in config
+    assert "https://router.project-osrm.org" in config
+    assert "https://photon.komoot.io" in config
+    assert "databases:" not in config and "disk:" not in config
 
 
 def archive_at(path, name="photon_data/index/file", content=b"index", kind=None):

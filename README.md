@@ -24,6 +24,9 @@ pip install -r requirements.txt
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
+For a public URL, [deploy the free Render Docker service](docs/HOSTING.md) using
+`render.yaml`. Free hosting sleeps when idle; no paid add-ons are configured.
+
 ## Plan and drive
 
 - **Vehicles & capacity:** choose 1–4 vehicles, name them, and optionally set integer capacities. Deliveries have nonnegative integer demand (default 1). Colored map routes and itineraries show assigned stops and loads. Vehicles share the depot, departure, service duration, and optional current-position snapshot.

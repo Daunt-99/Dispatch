@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: dispatch-route-optimizer
+    runtime: docker
+    plan: free
+    region: ohio
+    branch: main
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: OSRM_URL
+        value: https://router.project-osrm.org
+      - key: PHOTON_URL
+        value: https://photon.komoot.io
+      - key: DISPATCH_RATE_LIMIT
+        value: "60"
+      - key: DISPATCH_OPTIMIZE_LIMIT
+        value: "10"
