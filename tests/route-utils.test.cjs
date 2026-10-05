@@ -56,3 +56,13 @@ test('fleet comparison holds assigned split fixed and sums directed costs',()=>{
   assert.equal(compare(state,fleet).drive_seconds,1440);assert.equal(compare(state,fleet).saved_seconds,0);
   const idle={...result,order:['d'],remaining_stop_ids:[],drive_seconds:0};assert.equal(compare(state,idle).drive_seconds,0);
 });
+
+test('local restoration keeps imported custom service, fleet capacities, and a single-stop continuation',()=>{
+  const sample={vehicles:[{id:'v1',name:'Vehicle 1',capacity:null}]};
+  const saved={depot:{id:'d',name:'Depot',lat:41,lng:-87},stops:[{id:'a',name:'A',lat:42,lng:-88,demand:0}],vehicles:[{id:'v1',name:'Van',capacity:0}],currentMode:true,currentPosition:{id:'c',name:'Current',lat:41.1,lng:-87.1},completedStopIds:[],returnToDepot:false,startTime:'09:00',serviceMinutes:7};
+  const restored=Plans.restoreLocal(saved,sample);
+  assert.equal(restored.serviceMinutes,7);assert.equal(restored.stops.length,1);assert.equal(restored.vehicles[0].capacity,0);assert.equal(restored.currentPosition.id,'c');
+  assert.equal(Plans.restoreLocal({...saved,currentMode:false},sample),null);
+  assert.equal(Plans.restoreLocal({...saved,serviceMinutes:61},sample),null);
+  assert.equal(Plans.restoreLocal({...saved,stops:[{...saved.stops[0],lat:NaN}]},sample),null);
+});

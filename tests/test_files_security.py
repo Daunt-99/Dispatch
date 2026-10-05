@@ -30,6 +30,7 @@ def test_csv_bom_quotes_zero_demand_and_window():
         ("name,lat,lng\n,41,-87", "name"),
         ("name,lat,lng,name\nA,41,-87,A", "headers"),
         ("name,lat,lng,unknown\nA,41,-87,X", "headers"),
+        ('"unterminated header', "headers"),
     ],
 )
 def test_csv_errors_are_row_specific_and_atomic(text, field):
@@ -89,6 +90,17 @@ def test_whole_plan_file_round_trip_and_invalid_versions(client):
         ).status_code
         == 422
     )
+
+
+def test_plan_single_delivery_continuation_and_strict_units(client):
+    p = payload()
+    p["stops"] = p["stops"][:1]
+    p["current_position"] = {"id": "c", "name": "Current", "lat": 41.89, "lng": -87.63}
+    p["service_minutes"] = 7
+    assert client.post("/api/plan/validate", json={"version": 1, "plan": p}).status_code == 200
+    for value in [-1, 1.5, True, 1_000_001]:
+        p["stops"][0]["demand"] = value
+        assert client.post("/api/plan/validate", json={"version": 1, "plan": p}).status_code == 422
 
 
 def test_api_key_all_api_routes_and_health_exception(client, monkeypatch):

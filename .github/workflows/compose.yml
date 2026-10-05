@@ -1,9 +1,9 @@
 name: Regional Docker stack
 on:
   push:
-    paths: ['compose.yaml', 'Dockerfile', 'deploy/**', 'scripts/prepare_data.py', 'scripts/compose_smoke.py', '.github/workflows/compose.yml', 'requirements.txt']
+    paths: ['compose.yaml', 'Dockerfile', '.dockerignore', '.env.example', 'app/**', 'deploy/**', 'scripts/prepare_data.py', 'scripts/compose_smoke.py', '.github/workflows/compose.yml', 'requirements.txt']
   pull_request:
-    paths: ['compose.yaml', 'Dockerfile', 'deploy/**', 'scripts/prepare_data.py', 'scripts/compose_smoke.py', '.github/workflows/compose.yml', 'requirements.txt']
+    paths: ['compose.yaml', 'Dockerfile', '.dockerignore', '.env.example', 'app/**', 'deploy/**', 'scripts/prepare_data.py', 'scripts/compose_smoke.py', '.github/workflows/compose.yml', 'requirements.txt']
   workflow_dispatch:
 jobs:
   smoke:

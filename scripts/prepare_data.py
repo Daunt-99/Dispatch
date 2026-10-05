@@ -30,6 +30,7 @@ def extract_photon(archive: Path, destination: Path) -> None:
                 (m.isdir() or m.isfile())
                 and not Path(m.name).is_absolute()
                 and ".." not in Path(m.name).parts
+                and bool(Path(m.name).parts)
                 and Path(m.name).parts[0] == "photon_data"
                 for m in members
             ):

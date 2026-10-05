@@ -24,7 +24,13 @@ def import_csv(text: str) -> dict[str, Any]:
     reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff")), strict=True)
     required = {"name", "lat", "lng"}
     allowed = required | {"id", "address", "demand", "opens", "closes"}
-    headers = reader.fieldnames or []
+    try:
+        headers = reader.fieldnames or []
+    except csv.Error as exc:
+        return {
+            "stops": [],
+            "errors": [{"row": 1, "field": "headers", "message": f"Malformed CSV header: {exc}"}],
+        }
     if (
         not required.issubset(headers)
         or len(set(headers)) != len(headers)
@@ -104,7 +110,7 @@ def import_csv(text: str) -> dict[str, Any]:
                 errors.append({"row": number, "field": "id/name", "message": str(exc)})
     except csv.Error as exc:
         errors.append({"row": reader.line_num, "field": "csv", "message": f"Malformed CSV: {exc}"})
-    if not 1 <= len(stops) <= 10:
+    if len(stops) > 10 or (not stops and not errors):
         errors.append(
             {
                 "row": 0,

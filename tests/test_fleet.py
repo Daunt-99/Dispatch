@@ -163,3 +163,34 @@ def test_fleet_api_outage_has_no_route(client):
     p["vehicles"] = [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}]
     response = client.post("/api/optimize", json=p)
     assert response.status_code == 502 and "vehicle_routes" not in response.json()
+
+
+def test_zero_demand_zero_capacity_and_zero_driving():
+    result = solve_fleet(
+        [[0] * 3 for _ in range(3)], [0, 0], [0, 0, 0], [None] * 3, time_limit_seconds=1
+    )
+    assert sum(r["stop_count"] for r in result["routes"]) == 2
+    assert all(r["load"] == 0 and r["drive_seconds"] == 0 for r in result["routes"])
+
+
+def test_fleet_proof_label_only_for_optimal_status(monkeypatch):
+    monkeypatch.setattr(
+        pywrapcp.RoutingModel,
+        "status",
+        lambda *a: routing_enums_pb2.RoutingSearchStatus.ROUTING_OPTIMAL,
+    )
+    result = solve_fleet(MATRIX, [1, 1], [0, 1, 1], [None] * 3, time_limit_seconds=1)
+    assert result["optimal"]
+
+
+@pytest.mark.parametrize(
+    "durations,caps,demands,windows",
+    [
+        ([[0, 1]], [1, 1], [0], [None]),
+        ([[0, float("nan")], [1, 0]], [1, 1], [0, 1], [None, None]),
+        (MATRIX, [-1, 1], [0, 1, 1], [None] * 3),
+    ],
+)
+def test_bad_fleet_inputs_fail_explicitly(durations, caps, demands, windows):
+    with pytest.raises(ValueError):
+        solve_fleet(durations, caps, demands, windows)

@@ -19,9 +19,7 @@ let state = structuredClone(sample), result = null, editingId = null, adding = f
 let searchTimer, searchController, searchVersion=0, suggestions=[], activeSuggestion=-1, searchNeedsSelection=false, selectedAddress='', locationReady=true;
 try {
   const saved = JSON.parse(localStorage.getItem('dispatch-route-v1'));
-  const validWindow = w => !w || (typeof w.opens==='string'&&typeof w.closes==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(w.opens)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(w.closes)&&w.opens<=w.closes);
-  const valid = p => p && typeof p.id === 'string' && p.id.length <= 80 && typeof p.name === 'string' && p.name.trim().length > 0 && p.name.length <= 120 && validWindow(p.time_window) && Number.isFinite(p.lat) && Math.abs(p.lat) <= 90 && Number.isFinite(p.lng) && Math.abs(p.lng) <= 180;
-  if (saved && valid(saved.depot) && Array.isArray(saved.stops) && saved.stops.length >= 2 && saved.stops.length <= 10 && saved.stops.every(valid) && new Set([saved.depot.id,...saved.stops.map(p=>p.id)]).size === saved.stops.length+1 && typeof saved.returnToDepot === 'boolean' && (Number.isInteger(saved.serviceMinutes)&&saved.serviceMinutes>=0&&saved.serviceMinutes<=60) && /^([01]\d|2[0-3]):[0-5]\d$/.test(saved.startTime)) {state={...sample,...saved};state.currentPosition=valid(saved.currentPosition)&&![saved.depot,...saved.stops].some(p=>p.id===saved.currentPosition.id)?saved.currentPosition:null;state.vehicles=Array.isArray(saved.vehicles)&&saved.vehicles.length>=1&&saved.vehicles.length<=4&&new Set(saved.vehicles.map(v=>v.id)).size===saved.vehicles.length&&saved.vehicles.every(v=>typeof v.id==='string'&&v.id.length>0&&typeof v.name==='string'&&v.name.trim()&&v.name.length<=80&&(v.capacity===null||Number.isInteger(v.capacity)&&v.capacity>=0&&v.capacity<=1000000))?saved.vehicles:structuredClone(sample.vehicles);state.currentMode=!!saved.currentMode;state.completedStopIds=Array.isArray(saved.completedStopIds)?[...new Set(saved.completedStopIds)].filter(id=>saved.stops.some(p=>p.id===id)):[];}
+  const restored=DispatchPlans.restoreLocal(saved,sample);if(restored)state=restored;
 } catch {}
 const animateMap = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const map = L.map('map',{
@@ -72,6 +70,7 @@ function icon(number,depot,color='#f36340'){return L.divIcon({className:'deliver
 function render(){
   document.querySelector('.map-header > span').textContent=result?'Pins show visit order · Drag to move':'Drag pins to move stops';
   $('vehicle-count').textContent=String(state.vehicles?.length||1);$('vehicle-count-label').textContent=`${state.vehicles?.length||1} ${(state.vehicles?.length||1)===1?'vehicle':'vehicles'}`;
+  if(!result){$('result-badge').textContent=`${state.stops.filter(p=>!state.currentMode||!state.completedStopIds.includes(p.id)).length} delivery stops`;$('time-metric-label').textContent=state.vehicles.length>1?'Fleet finish (longest route)':'Total route time';}
   $('stop-count').textContent=`${state.stops.length} stops`;$('depot-btn').textContent=state.depot.name;$('depot-coords').textContent=`${state.depot.lat.toFixed(4)}, ${state.depot.lng.toFixed(4)}`;
   renderVehicleSettings();
   $('return-toggle').checked=state.returnToDepot;if(!$('service-time').querySelector(`option[value="${state.serviceMinutes}"]`)){const option=node('option','',`${state.serviceMinutes} minutes`);option.value=String(state.serviceMinutes);$('service-time').append(option);}$('service-time').value=String(state.serviceMinutes);$('start-time').value=state.startTime;
@@ -198,9 +197,11 @@ function renderVehicleLegend(){
   result.vehicle_routes.forEach(route=>{const item=node('span');const swatch=node('span','vehicle-swatch');swatch.style.backgroundColor=route.color;item.append(swatch,document.createTextNode(`${route.vehicle_name} (${route.stop_count})`));$('vehicle-legend').append(item);});
 }
 function renderVehicleSettings(){
-  $('fleet-count').value=String(state.vehicles.length);$('vehicle-settings').replaceChildren();
-  state.vehicles.forEach((vehicle,i)=>{const row=node('div','vehicle-setting');const nameLabel=node('label','',`Vehicle ${i+1} name`),name=node('input');name.value=vehicle.name;name.maxLength=80;name.required=true;name.disabled=busy;name.onchange=()=>{if(!name.value.trim()){name.value=vehicle.name;toast('Each vehicle needs a name.');return;}vehicle.name=name.value.trim();dirty('Vehicle updated. Optimize to refresh.');};nameLabel.append(name);
-    const capacityLabel=node('label','',`Capacity ${i+1}`),capacity=node('input');capacity.type='number';capacity.min='0';capacity.max='1000000';capacity.step='1';capacity.placeholder='Unlimited';capacity.value=vehicle.capacity??'';capacity.disabled=busy;capacity.onchange=()=>{if(!capacity.checkValidity()){capacity.reportValidity();capacity.value=vehicle.capacity??'';return;}vehicle.capacity=capacity.value===''?null:Number(capacity.value);dirty('Vehicle capacity changed. Optimize to refresh.');};capacityLabel.append(capacity);row.append(nameLabel,capacityLabel);$('vehicle-settings').append(row);});
+  $('fleet-count').value=String(state.vehicles.length);
+  if($('vehicle-settings').contains(document.activeElement)&&$('vehicle-settings').children.length===state.vehicles.length)return;
+  $('vehicle-settings').replaceChildren();
+  state.vehicles.forEach((vehicle,i)=>{const row=node('div','vehicle-setting');const nameLabel=node('label','',`Vehicle ${i+1} name`),name=node('input');name.value=vehicle.name;name.maxLength=80;name.required=true;name.disabled=busy;name.oninput=()=>{if(!name.value.trim()){name.value=vehicle.name;toast('Each vehicle needs a name.');return;}vehicle.name=name.value.trim();dirty('Vehicle updated. Optimize to refresh.');};nameLabel.append(name);
+    const capacityLabel=node('label','',`Capacity ${i+1}`),capacity=node('input');capacity.type='number';capacity.min='0';capacity.max='1000000';capacity.step='1';capacity.placeholder='Unlimited';capacity.value=vehicle.capacity??'';capacity.disabled=busy;capacity.oninput=()=>{if(!capacity.checkValidity()){capacity.reportValidity();capacity.value=vehicle.capacity??'';return;}vehicle.capacity=capacity.value===''?null:Number(capacity.value);dirty('Vehicle capacity changed. Optimize to refresh.');};capacityLabel.append(capacity);row.append(nameLabel,capacityLabel);$('vehicle-settings').append(row);});
 }
 $('fleet-count').onchange=e=>{state.vehicles=Array.from({length:Number(e.target.value)},(_,i)=>state.vehicles[i]||{id:`v${i+1}`,name:`Vehicle ${i+1}`,capacity:null});dirty('Fleet changed. Optimize to assign deliveries.');};
 async function apiFetch(url,options={}){const key=$('api-key').value;const response=await fetch(url,{...options,headers:{...options.headers,...(key?{'X-API-Key':key}:{})}});return response;}
