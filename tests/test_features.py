@@ -219,3 +219,11 @@ def test_missing_geometry_has_explicit_error(client):
 def test_benchmark_infeasible_baseline_is_labeled():
     matrix = [[0,120,120,120],[120,0,6000,120],[120,120,0,120],[120,120,120,0]]
     assert 'N/A (entered order infeasible)' in savings_table(matrix)
+
+
+def test_google_section_endpoint_labels_and_cue(client):
+    data=client.post('/api/optimize',json=payload()).json()
+    section=data['exports']['google_maps'][0]
+    assert section['label']=='Depot → Depot (2 stops)'
+    assert section['cue']=='Opens in Google Maps'
+    assert not section['label'].startswith('Stops 0')

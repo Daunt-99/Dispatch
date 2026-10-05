@@ -23,7 +23,9 @@ def route_exports(points, result, start_time, service_minutes):
         params = {"api": "1", "origin": coord(section[0]), "destination": coord(section[-1]), "travelmode": "driving"}
         if len(section) > 2:
             params["waypoints"] = "|".join(coord(p) for p in section[1:-1])
-        google.append({"label": f"Stops {start}–{start + len(section) - 1}",
+        count = sum(p.id in {leg["to_id"] for leg in result["legs"] if not leg["is_return"]} for p in section[1:])
+        google.append({"label": f"{section[0].name} → {section[-1].name} ({count} {'stop' if count == 1 else 'stops'})",
+                       "cue": "Opens in Google Maps",
                        "url": "https://www.google.com/maps/dir/?" + urlencode(params)})
     apple, google_legs = [], []
     for i, (a, b) in enumerate(zip(ordered, ordered[1:]), 1):

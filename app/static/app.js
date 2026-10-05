@@ -71,6 +71,7 @@ function reorderStops(fromId,toId){
 function icon(number,depot){return L.divIcon({className:'delivery-marker',html:`<div class="pin ${depot?'depot-pin':''}">${depot?'⌂':number}</div>`,iconSize:[35,35],iconAnchor:[17,17]});}
 function render(){
   document.querySelector('.map-header > span').textContent=result?'Pins show visit order · Drag to move':'Drag pins to move stops';
+  $('vehicle-count').textContent=String(state.vehicles?.length||1);$('vehicle-count-label').textContent=`${state.vehicles?.length||1} ${(state.vehicles?.length||1)===1?'vehicle':'vehicles'}`;
   $('stop-count').textContent=`${state.stops.length} stops`;$('depot-btn').textContent=state.depot.name;$('depot-coords').textContent=`${state.depot.lat.toFixed(4)}, ${state.depot.lng.toFixed(4)}`;
   $('return-toggle').checked=state.returnToDepot;$('service-time').value=String(state.serviceMinutes);$('start-time').value=state.startTime;
   $('current-toggle').checked=!!state.currentMode;
@@ -200,7 +201,7 @@ $('optimize-btn').onclick=optimize;
 $('export-btn').onclick=()=>{
   if(!result)return;
   [['google-links','google_maps'],['google-leg-links','google_maps_legs'],['apple-links','apple_maps']].forEach(([id,key])=>{
-    $(id).replaceChildren(...result.exports[key].map(item=>{const link=node('a','',item.label);link.href=item.url;link.target='_blank';link.rel='noopener noreferrer';return link;}));
+    $(id).replaceChildren(...result.exports[key].map(item=>{const link=node('a','',item.label+(item.cue?` · ${item.cue} ↗`:''));link.href=item.url;link.target='_blank';link.rel='noopener noreferrer';return link;}));
   });$('export-dialog').showModal();
 };
 $('close-export').onclick=()=>$('export-dialog').close();
