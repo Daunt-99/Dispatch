@@ -1,5 +1,14 @@
 # Free web hosting on Render
 
+Live app: **[Dispatch](https://dispatch-route-optimizer.onrender.com/)**.
+The service is deployed in Ohio on the Free instance type, with deployment after
+CI checks pass and `/api/health` as its health check. The initial Docker release
+was verified on October 5, 2026: healthy Python/OR-Tools backend, business search
+dropdown, and a proven optimal ten-stop Chicago route (53.8 minutes driving
+versus 107.5 in entered order). Local validation passed 104 Python tests and 10
+JavaScript tests, Ruff, and mypy with 94.25% Python branch coverage. GitHub runs
+for that commit were still queued when these local checks completed.
+
 Dispatch needs a Python server for the native OR-Tools solver. The repository's
 `render.yaml` creates one **free Docker web service**, with no paid database,
 disk, or regional routing services. It uses the existing public OSRM and Photon

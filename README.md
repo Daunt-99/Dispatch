@@ -7,6 +7,9 @@
 
 Plan up to **10 delivery stops across 1–4 vehicles** with Google OR-Tools, real OSRM driving times, OpenStreetMap, and draggable Leaflet pins. Search addresses and businesses, set windows and capacities, compare entered order, and export driver routes.
 
+**[Open Dispatch](https://dispatch-route-optimizer.onrender.com/)** · Hosted on
+Render's free plan. The first visit after inactivity may take about a minute.
+
 ## Run
 
 Python 3.11+ and internet access are required. On macOS/Linux:
