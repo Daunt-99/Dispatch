@@ -32,7 +32,7 @@ services:
       PHOTON_DB_URL: ${PHOTON_DB_URL:-https://download1.graphhopper.com/public/europe/luxemburg/photon-db-luxemburg-1.0-latest.tar.bz2}
   osrm-prepare:
     profiles: [prepare]
-    image: ghcr.io/project-osrm/osrm-backend:v26.10.0
+    image: ghcr.io/project-osrm/osrm-backend:v26.10.0-debian
     volumes: [osrm-data:/data]
     entrypoint: ["/bin/sh", "-ec"]
     command:
@@ -44,7 +44,7 @@ services:
           touch /data/ready
         fi
   osrm:
-    image: ghcr.io/project-osrm/osrm-backend:v26.10.0
+    image: ghcr.io/project-osrm/osrm-backend:v26.10.0-debian
     volumes: [osrm-data:/data:ro]
     command: [osrm-routed, --algorithm, mld, /data/region.osrm]
     restart: unless-stopped
