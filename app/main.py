@@ -4,6 +4,7 @@ import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager
 from pathlib import Path
+from math import isfinite
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query
@@ -146,11 +147,15 @@ async def optimize(payload: OptimizeRequest):
         durations = table.get("durations")
         distances = table.get("distances")
         n = len(points)
-        if (not durations or not distances or len(durations) != n or len(distances) != n
-                or any(len(row) != n for row in durations + distances)):
+        if any(not isinstance(matrix, list) or len(matrix) != n
+               or any(not isinstance(row, list) or len(row) != n for row in matrix)
+               for matrix in (durations, distances)):
             raise HTTPException(502, "The routing service returned incomplete road data.")
         if any(v is None for row in durations for v in row) or any(v is None for row in distances for v in row):
             raise HTTPException(422, "A stop is on a disconnected road network. Move that pin to a reachable road.")
+        if any(not isinstance(v, (int, float)) or not isfinite(v) or v < 0
+               for matrix in (durations, distances) for row in matrix for v in row):
+            raise HTTPException(502, "The routing service returned invalid road durations or distances.")
         snaps = table.get("sources", [])
         if any(p.get("distance", 0) > 5000 for p in snaps):
             raise HTTPException(422, "A pin is more than 5 km from a drivable road. Move it closer to a road.")
@@ -166,7 +171,12 @@ async def optimize(payload: OptimizeRequest):
         original = [0, *range(1, 1 + len(remaining))] + ([end_index] if payload.return_to_depot else [])
         route = await osrm("route", coordinates([points[i] for i in order]), overview="full", geometries="geojson", steps="false", continue_straight="false")
         roads = route.get("routes", [])
-        if not roads or roads[0].get("geometry", {}).get("type") != "LineString" or not roads[0]["geometry"].get("coordinates"):
+        geometry = roads[0].get("geometry", {}) if roads else {}
+        coords = geometry.get("coordinates")
+        if (geometry.get("type") != "LineString" or not isinstance(coords, list) or len(coords) < 2
+                or any(not isinstance(p, list) or len(p) < 2
+                       or any(not isinstance(v, (int, float)) or not isfinite(v) for v in p[:2])
+                       for p in coords)):
             raise HTTPException(502, "The routing service returned incomplete road geometry.")
         road = roads[0]
         baseline = sum(durations[a][b] for a, b in zip(original, original[1:]))

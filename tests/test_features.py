@@ -191,3 +191,31 @@ def test_benchmark_rejects_incomplete_road_data(monkeypatch):
     monkeypatch.setattr(httpx,'get',lambda *args,**kwargs:httpx.Response(200,json={'code':'Ok','durations':[[0]]},request=httpx.Request('GET','https://example.com')))
     with pytest.raises(ValueError,match='incomplete'):
         fetch_matrix('https://example.com')
+
+
+@pytest.mark.parametrize('bad',[
+    {'durations':[[0]],'distances':[[0]]},
+    {'durations':[[0,1,2],[1,0,2],[1,2,0]],'distances':[[0,-1,2],[1,0,2],[1,2,0]]},
+    {'durations':[[0,'unknown',2],[1,0,2],[1,2,0]],'distances':[[0,1,2],[1,0,2],[1,2,0]]},
+    {'durations':[0,1,2],'distances':[0,1,2]},
+])
+def test_malformed_road_matrix_has_explicit_error(client,bad):
+    app.state.client=httpx.AsyncClient(transport=httpx.MockTransport(lambda request:httpx.Response(200,json={'code':'Ok',**bad})))
+    response=client.post('/api/optimize',json=payload())
+    assert response.status_code==502
+    assert 'road' in response.json()['detail']
+    assert 'geometry' not in response.json()
+
+
+def test_missing_geometry_has_explicit_error(client):
+    def malformed(request):
+        return road_response(request) if '/table/' in request.url.path else httpx.Response(200,json={'code':'Ok','routes':[{'geometry':{'type':'LineString','coordinates':[[1,2]]}}]})
+    app.state.client=httpx.AsyncClient(transport=httpx.MockTransport(malformed))
+    response=client.post('/api/optimize',json=payload())
+    assert response.status_code==502
+    assert 'incomplete road geometry' in response.json()['detail']
+
+
+def test_benchmark_infeasible_baseline_is_labeled():
+    matrix = [[0,120,120,120],[120,0,6000,120],[120,120,0,120],[120,120,120,0]]
+    assert 'N/A (entered order infeasible)' in savings_table(matrix)
