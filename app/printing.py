@@ -1,6 +1,7 @@
 """Escaped, self-contained driver sheets with locally generated navigation QR codes."""
 
 import io
+from functools import lru_cache
 from html import escape
 from typing import Any
 
@@ -9,6 +10,7 @@ import segno
 from .exports import clock
 
 
+@lru_cache(maxsize=128)
 def qr_svg(url: str) -> str:
     output = io.BytesIO()
     segno.make(url, micro=False, error="m").save(

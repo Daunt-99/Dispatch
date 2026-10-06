@@ -12,6 +12,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: git diff --exit-code -- app/static/built
       - run: pip install -r requirements-dev.txt
       - run: python -m pytest -q --cov --cov-report=term-missing --cov-report=xml --cov-report=html
       - name: Coverage summary
@@ -26,3 +29,5 @@ jobs:
       - run: node --check app/static/app.js
       - run: node --check app/static/route-utils.js
       - run: node --check app/static/plan-utils.js
+      - run: node --check app/static/demo-utils.js
+      - run: node --check app/static/tools.js

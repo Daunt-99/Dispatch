@@ -32,7 +32,7 @@ async def search_places(client, query):
         response = await client.get(f"{PHOTON_URL}/api/", params=params, timeout=12)
         response.raise_for_status()
         data = response.json()
-        if not isinstance(data.get("features"), list):
+        if not isinstance(data, dict) or not isinstance(data.get("features"), list):
             raise ValueError("Invalid geocoding response")
         return data["features"]
 
@@ -43,7 +43,8 @@ async def search_places(client, query):
             raise response
     if all(isinstance(r, BaseException) for r in responses):
         raise HTTPException(
-            502, "Place search is temporarily unavailable. Try again, or enter coordinates below."
+            502,
+            "Photon place search is throttled or temporarily unavailable. Wait and try again, or enter coordinates below.",
         )
     results, seen = [], set()
     for features in responses:

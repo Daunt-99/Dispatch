@@ -14,3 +14,14 @@ def test_frontend_reorder_and_instant_cost_comparison():
     subprocess.run(
         [node, "--test", str(Path(__file__).with_name("route-utils.test.cjs"))], check=True
     )
+
+
+def test_demo_fallback_boundaries():
+    subprocess.run(
+        [
+            shutil.which("node") or "node",
+            "--test",
+            str(Path(__file__).with_name("demo-utils.test.cjs")),
+        ],
+        check=True,
+    )

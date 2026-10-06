@@ -3,6 +3,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
+COPY docs/benchmark.md ./docs/benchmark.md
 RUN useradd --create-home dispatch
 USER dispatch
 EXPOSE 8000

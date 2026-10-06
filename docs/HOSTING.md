@@ -5,9 +5,7 @@ The service is deployed in Ohio on the Free instance type, with deployment after
 CI checks pass and `/api/health` as its health check. The initial Docker release
 was verified on October 5, 2026: healthy Python/OR-Tools backend, business search
 dropdown, and a proven optimal ten-stop Chicago route (53.8 minutes driving
-versus 107.5 in entered order). Local validation passed 104 Python tests and 10
-JavaScript tests, Ruff, and mypy with 94.25% Python branch coverage. GitHub runs
-for that commit were still queued when these local checks completed.
+versus 107.5 in entered order). That initial release had 104 passing Python tests. The landing/demo/performance update has 131 passing Python tests, 12 Node helper cases, clean Ruff/mypy checks, and 95.13% branch-inclusive coverage; see [validation](../VALIDATION.md) for deployment and CI status.
 
 Dispatch needs a Python server for the native OR-Tools solver. The repository's
 `render.yaml` creates one **free Docker web service**, with no paid database,
@@ -56,3 +54,9 @@ Anyone with the public URL can use the demo unless `DISPATCH_API_KEY` is set in
 Render's environment settings; see [backend access](DETAILS.md#backend-access).
 The built-in per-process limiter remains enabled. Behind a proxy, clients may
 share a limit unless a trusted gateway forwards their addresses correctly.
+
+## External health check / uptime pinger
+
+Use an HTTPS **GET** to `https://dispatch-route-optimizer.onrender.com/api/health`. Expect HTTP 200 and JSON `{"status":"ok",...}`. This endpoint is public even when `DISPATCH_API_KEY` is configured, bypasses API rate limiting, and checks the application process rather than contacting OSRM or Photon. A healthy process does not guarantee provider availability. Never use `/api/optimize` as an uptime probe: it consumes solver/provider resources.
+
+An external monitor can check every 5–15 minutes with a timeout allowing roughly 90 seconds for a cold start. Frequent probes may keep the free service awake and consume the shared free-instance hours; they do not remove free-tier limits or ensure availability. No monitor, paid upgrade or addon was created by this change. The landing is `/`; the planner is `/app`. Try a normal page or health request first when the host has been idle.

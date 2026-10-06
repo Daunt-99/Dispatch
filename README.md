@@ -1,80 +1,58 @@
 # Dispatch
 
+Plan up to **10 delivery stops across 1–4 vehicles** with Google OR-Tools, real OSRM road times and draggable Leaflet pins. Search addresses, set windows and capacities, compare entered order, and export routes.
+
+<!-- Screenshot / animation slot: this is the actual ten-stop optimized capture. -->
+![Real optimized ten-stop Chicago route](app/static/demo-poster.png)
+
+**[Try it](https://dispatch-route-optimizer.onrender.com/app)** · [Home](https://dispatch-route-optimizer.onrender.com/) · [About & limits](https://dispatch-route-optimizer.onrender.com/about)
+
+The free demo opens with an already optimized, **clearly labeled cached Chicago sample**, then requests a live refresh. The recorded [road benchmark](docs/benchmark.md) measures savings; it is not a guarantee. Render may take about a minute to wake after inactivity.
+
 [![Tests and coverage](https://github.com/Daunt-99/dispatch-route-optimizer/actions/workflows/test.yml/badge.svg)](https://github.com/Daunt-99/dispatch-route-optimizer/actions/workflows/test.yml)
 [![Ruff](https://github.com/Daunt-99/dispatch-route-optimizer/actions/workflows/lint.yml/badge.svg)](https://github.com/Daunt-99/dispatch-route-optimizer/actions/workflows/lint.yml)
 [![mypy](https://github.com/Daunt-99/dispatch-route-optimizer/actions/workflows/types.yml/badge.svg)](https://github.com/Daunt-99/dispatch-route-optimizer/actions/workflows/types.yml)
 [![Regional Docker stack](https://github.com/Daunt-99/dispatch-route-optimizer/actions/workflows/compose.yml/badge.svg)](https://github.com/Daunt-99/dispatch-route-optimizer/actions/workflows/compose.yml)
 
-Plan up to **10 delivery stops across 1–4 vehicles** with Google OR-Tools, real OSRM driving times, OpenStreetMap, and draggable Leaflet pins. Search addresses and businesses, set windows and capacities, compare entered order, and export driver routes.
+## Run locally
 
-**[Open Dispatch](https://dispatch-route-optimizer.onrender.com/)** · Hosted on
-Render's free plan. The first visit after inactivity may take about a minute.
-
-## Run
-
-Python 3.11+ and internet access are required. On macOS/Linux:
+Python 3.11+ and internet access:
 
 ```sh
 ./run.sh
 ```
 
-Open [Dispatch](http://127.0.0.1:8000). Start with **Load sample route**, or search and select locations when editing a stop. Manual installation:
-
-```sh
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
-
-For a public URL, [deploy the free Render Docker service](docs/HOSTING.md) using
-`render.yaml`. Free hosting sleeps when idle; no paid add-ons are configured.
+Open [the planner](http://127.0.0.1:8000/app). `/` is the landing page; `/planner`, `/index.html`, `/static/index.html` and trailing `/app/` redirect to `/app`. Existing API paths remain compatible. Saved plans stay in your browser; changing origin requires Save plan / Load plan.
 
 ## Plan and drive
 
-- **Vehicles & capacity:** choose 1–4 vehicles, name them, and optionally set integer capacities. Deliveries have nonnegative integer demand (default 1). Colored map routes and itineraries show assigned stops and loads. Vehicles share the depot, departure, service duration, and optional current-position snapshot.
-- **Import CSV / Save plan / Load plan:** validate before applying. CSV replaces deliveries with row/field errors and no partial imports. JSON saves the active plan, including fleet and continuation settings. See [file formats](docs/DETAILS.md#files).
-- **Drag to reorder:** comparison updates instantly from the directed road matrix. Fleet comparisons hold the solved vehicle assignments fixed. Edit a location or constraint to invalidate the result and solve again.
-- **Delivery windows / Continue a run:** set same-day service-start windows, or set a current position and mark completed deliveries. Completed stops are excluded; round trips still end at the original depot.
-- **Export / Maps:** choose a vehicle for CSV, GPX, Google Maps sections, Google legs, or Apple Maps legs. Endpoint labels identify sections with an “Opens in Google Maps” cue.
-- **Driver sheets / QR:** print vehicle sheets; scan each vehicle's Google Maps sections in sequence on a phone. Mobile waypoint limits require multiple sections for longer routes.
+- Search for locations or drag map pins. Reorder deliveries to compare costs instantly from the same directed road matrix.
+- Add vehicles, capacity, demand, optional same-day delivery windows, or reoptimize remaining stops from your current position.
+- Import validated CSV stops and save/load JSON plans. Files exclude API keys and solved results.
+- Open Google/Apple Maps links, export CSV/GPX, or print driver sheets with locally generated route QR codes. Exports and printing load on demand.
 
-<!-- Screenshot/GIF slot: replace this actual ten-stop capture with a GIF if desired. -->
-![Real optimized ten-stop Chicago route](docs/dispatch-ten-stops.png)
+**No straight-line fallback or live traffic.** Optimality requires a proof; feasible results without one are labeled unproven. Infeasibility returns 422, unknown feasibility after a search limit 503, and road-provider failures 502. A recorded sample is never substituted for a changed/custom plan. Navigation apps recalculate routes and do not enforce windows. [Full method and limits](docs/DETAILS.md).
 
-## Honest limits
-
-**No straight-line fallback. No live traffic.** “Minimum driving verified” requires a solver proof; feasible fleet results usually have **unproven optimality**. Proven infeasibility returns **422**; search failure with unknown feasibility returns **503**. Road outages return **502**. Navigation apps recalculate routes and do not enforce delivery windows.
-
-Normal plans accept 2–10 deliveries; continuation supports 1–10 remaining. Fleets minimize **sum of vehicle driving time**, allow idle vehicles, and share a starting location. Capacity means one loading run without replenishment. No separate vehicle starts, overnight/date/time-zone windows, balancing objective, or live tracking. Fleet elapsed time is the last vehicle's finish; driving/service/wait metrics are sums. See [solver and limits](docs/DETAILS.md).
-
-## Self-host and API settings
-
-The Compose stack serves **Luxembourg** using matching regional OSRM and Photon data:
-
-```sh
-cp .env.example .env
-docker compose --profile prepare run --rm prepare
-docker compose --profile prepare run --rm osrm-prepare
-docker compose up --build --wait --wait-timeout 300
-```
-
-Use locations inside Luxembourg; Chicago lies outside this dataset. Preparation needs network access and Docker resources; volumes retain data. [Self-host instructions](docs/SELF_HOST.md) cover other regions and updates. Map tiles still come from OpenStreetMap.
-
-Optional `DISPATCH_API_KEY` requires `X-API-Key` except on public health. Enter it under **API access**; it stays in browser memory and is excluded from files. `DISPATCH_RATE_LIMIT` defaults to 60 API requests/minute/client and `DISPATCH_OPTIMIZE_LIMIT` to 10 optimizations; 0 disables a limit. Limits are bounded and per process; use a gateway for shared production limits and TLS. See [backend access](docs/DETAILS.md#backend-access).
-
-## Development
+## Development and documentation
 
 ```sh
 pip install -r requirements-dev.txt
+npm ci --ignore-scripts
+npm run build
 python -m pytest -q --cov --cov-report=term-missing --cov-report=html
 ruff check app scripts tests
 ruff format --check app scripts tests
 mypy
 ```
 
-CI runs pytest, Node helper tests, Ruff, and mypy on **every push and pull request**. Branch coverage must reach ≥80%; HTML/XML reports appear in the `coverage-report` artifact and job summary. A separate Docker workflow prepares real regional datasets and checks Photon search plus capacity-constrained OSRM fleet routing when deployment or app files change.
+CI runs tests, Node helper checks, Ruff and mypy on every push and pull request, with an **80% branch-inclusive coverage gate** and downloadable HTML/XML reports. CI also rebuilds assets and checks that committed minified files match their sources. The regional Docker workflow checks real Luxembourg providers when deployment/app files change.
 
-Run `python scripts/benchmark.py` for a fresh road savings table. [Benchmark observations](docs/benchmark.md) and [validation notes](VALIDATION.md) distinguish mocked tests from live checks.
+- [Measured before/after latency and profiling](docs/PERFORMANCE.md) · `python scripts/performance.py --lean`
+- [Real road savings benchmark](docs/benchmark.md) · `python scripts/benchmark.py`
+- [Free hosting and health monitoring](docs/HOSTING.md)
+- [Luxembourg Compose / other regions](docs/SELF_HOST.md)
+- [API key, rate limits, file formats, solver and limits](docs/DETAILS.md)
+- [GitHub description, topics and social preview notes](docs/REPOSITORY.md)
+- [Validation](VALIDATION.md) · [Recorded map video](app/static/demo-route.mp4) · [Full ten-stop screenshot](docs/dispatch-ten-stops.png)
 
-**Segno** is the only added runtime package, for offline SVG QR generation. **Ruff, mypy, and pytest-cov** are development-only packages required for lint, types, and coverage. No new JavaScript packages. Dispatch code is [MIT licensed](LICENSE); vendored Leaflet retains its license, and OSM attribution and policies still apply.
+No new runtime dependencies for this iteration. **Terser** is a pinned build-only JavaScript dependency because reliable minification needs a parser; generated assets are committed, so running the Python app or Docker image needs no Node installation. Existing Segno generates QR codes offline. Code is [MIT licensed](LICENSE); Leaflet retains its license and OpenStreetMap attribution/policies apply.

@@ -9,17 +9,18 @@ from typing import Any
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
+from starlette.middleware.gzip import GZipMiddleware
 
-from .exports import route_exports
+from .artifacts import artifacts, export_artifact, finish_result, get_artifact, print_artifact
+from .demo import demo_data, page
 from .files import CsvImport, PlanFile, import_csv
 from .fleet import COLORS, solve_fleet
 from .geocoding import search_places
 from .models import Location as Location
 from .models import OptimizeRequest, seconds
-from .printing import driver_sheet
 from .security import protect_api
 from .solver import InfeasibleRoute, SolverTimeout, schedule_route, solve_route
 
@@ -27,6 +28,7 @@ STATIC = Path(__file__).parent / "static"
 OSRM_URL = os.getenv("OSRM_URL", "https://router.project-osrm.org").rstrip("/")
 cache: OrderedDict[tuple, tuple[float, Any]] = OrderedDict()
 gate = asyncio.Semaphore(4)
+pending: dict[tuple, asyncio.Task] = {}
 
 
 @asynccontextmanager
@@ -35,52 +37,162 @@ async def lifespan(app):
         timeout=25, headers={"User-Agent": "DispatchRoutePlanner/1.0"}
     ) as client:
         app.state.client = client
-        yield
+        pending.clear()
+        artifacts.clear()
+        try:
+            yield
+        finally:
+            for task in pending.values():
+                task.cancel()
+            await asyncio.gather(*pending.values(), return_exceptions=True)
+            pending.clear()
 
 
 app = FastAPI(title="Dispatch route optimizer", lifespan=lifespan)
 app.middleware("http")(protect_api)
+app.add_middleware(GZipMiddleware, minimum_size=1000)
+
+
+@app.middleware("http")
+async def cache_headers(request, call_next):
+    if request.url.path == "/static/index.html":
+        return RedirectResponse("/app", status_code=308)
+    response = await call_next(request)
+    path = request.url.path
+    if path.startswith("/static/vendor/") or (
+        path.startswith("/static/built/") and response.status_code == 200
+    ):
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    else:
+        response.headers["Cache-Control"] = "no-store" if path.startswith("/api/") else "no-cache"
+    return response
+
+
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
 async def osrm(service, coordinates, **params):
-    key = (service, coordinates, tuple(sorted(params.items())))
+    key = (OSRM_URL, service, coordinates, tuple(sorted(params.items())))
     cached = cache.get(key)
     if cached and time.monotonic() - cached[0] < 120:
         cache.move_to_end(key)
         return cached[1]
-    for attempt in range(2):
-        try:
-            response = await app.state.client.get(
-                f"{OSRM_URL}/{service}/v1/driving/{coordinates}", params=params
-            )
-            response.raise_for_status()
-            data = response.json()
-            if data.get("code") != "Ok":
-                raise HTTPException(
-                    422,
-                    "These locations cannot be connected by road. Move the pins closer to drivable roads.",
+    if key not in pending:
+        pending[key] = asyncio.create_task(fetch_osrm(key, service, coordinates, params))
+    # One browser cancelling must not cancel the shared provider request.
+    return await asyncio.shield(pending[key])
+
+
+async def fetch_osrm(key, service, coordinates, params):
+    try:
+        for attempt in range(2):
+            try:
+                response = await app.state.client.get(
+                    f"{OSRM_URL}/{service}/v1/driving/{coordinates}", params=params
                 )
-            cache[key] = (time.monotonic(), data)
-            cache.move_to_end(key)
-            while len(cache) > 64:
-                cache.popitem(last=False)
-            return data
-        except (httpx.HTTPError, ValueError):
-            if attempt:
-                raise HTTPException(
-                    502, "The road-routing service is unavailable. Please try again shortly."
-                )
-            await asyncio.sleep(0.4)
+                if response.status_code == 429:
+                    raise HTTPException(
+                        502,
+                        "OSRM's road-routing demo is throttling requests. Wait and try again, or use a self-hosted provider. No route was substituted.",
+                    )
+                response.raise_for_status()
+                data = response.json()
+                if not isinstance(data, dict):
+                    raise ValueError("Invalid road response")
+                if data.get("code") in ("NoRoute", "NoTable", "NoSegment"):
+                    raise HTTPException(
+                        422,
+                        "These locations cannot be connected by road. Move the pins closer to drivable roads.",
+                    )
+                if data.get("code") != "Ok":
+                    raise ValueError("Invalid road response")
+                if service == "route":
+                    checked_geometry(data)
+                else:
+                    for field in ("durations", "distances"):
+                        matrix = data.get(field)
+                        if (
+                            not isinstance(matrix, list)
+                            or not matrix
+                            or any(
+                                not isinstance(row, list) or len(row) != len(matrix)
+                                for row in matrix
+                            )
+                        ):
+                            raise ValueError("Incomplete road matrix")
+                        if any(
+                            v is not None
+                            and (not isinstance(v, (int, float)) or not isfinite(v) or v < 0)
+                            for row in matrix
+                            for v in row
+                        ):
+                            raise ValueError("Invalid road matrix")
+                cache[key] = (time.monotonic(), data)
+                cache.move_to_end(key)
+                while len(cache) > 64:
+                    cache.popitem(last=False)
+                return data
+            except (httpx.HTTPError, ValueError):
+                if attempt:
+                    raise HTTPException(
+                        502,
+                        "OSRM's road-routing service is unavailable or returned invalid road data. Please try again shortly. No route was substituted.",
+                    )
+                await asyncio.sleep(0.4)
+    finally:
+        pending.pop(key, None)
 
 
 def coordinates(locations):
     return ";".join(f"{p.lng:.6f},{p.lat:.6f}" for p in locations)
 
 
-@app.get("/")
+@app.get("/", response_class=HTMLResponse)
 def index():
-    return FileResponse(STATIC / "index.html")
+    return page("landing.html")
+
+
+@app.get("/app", response_class=HTMLResponse)
+def planner():
+    return page("planner.html")
+
+
+@app.get("/about", response_class=HTMLResponse)
+def about():
+    return page("about.html")
+
+
+@app.get("/app/")
+@app.get("/planner")
+@app.get("/planner/")
+@app.get("/index.html")
+def old_planner():
+    return RedirectResponse("/app", status_code=308)
+
+
+@app.get("/api/demo")
+def sample():
+    return demo_data()
+
+
+@app.get("/api/demo/exports")
+def sample_exports():
+    return export_artifact(get_artifact("sample"))
+
+
+@app.get("/api/demo/driver-sheet")
+async def sample_print():
+    return await run_in_threadpool(print_artifact, get_artifact("sample"))
+
+
+@app.get("/api/results/{token}/exports")
+def result_exports(token: str):
+    return export_artifact(get_artifact(token))
+
+
+@app.get("/api/results/{token}/driver-sheet")
+async def result_print(token: str):
+    return await run_in_threadpool(print_artifact, get_artifact(token))
 
 
 @app.get("/api/health")
@@ -94,7 +206,7 @@ async def places(q: str = Query(min_length=3, max_length=200)):
 
 
 @app.post("/api/optimize")
-async def optimize(payload: OptimizeRequest):
+async def optimize(payload: OptimizeRequest, include_exports: bool = True):
     async with gate:
         remaining = [s for s in payload.stops if s.id not in payload.completed_stop_ids]
         points = [payload.current_position or payload.depot, *remaining]
@@ -144,7 +256,7 @@ async def optimize(payload: OptimizeRequest):
             )
         if len(payload.vehicles) > 1:
             return await optimize_fleet(
-                payload, points, durations, distances, windows, end_index, snaps
+                payload, points, durations, distances, windows, end_index, snaps, include_exports
             )
         capacity = payload.vehicles[0].capacity
         if capacity is not None and sum(p.demand for p in remaining) > capacity:
@@ -229,9 +341,6 @@ async def optimize(payload: OptimizeRequest):
                 for p, snap in zip(points, snaps)
             ],
         }
-        response["exports"] = route_exports(
-            points, response, payload.start_time, payload.service_minutes
-        )
         vehicle = payload.vehicles[0]
         vehicle_route = {
             **response,
@@ -244,17 +353,12 @@ async def optimize(payload: OptimizeRequest):
         }
         response["vehicle_routes"] = [vehicle_route]
         response["vehicle_count"] = 1
-        response["driver_sheet_html"] = driver_sheet(
-            points,
-            [vehicle_route],
-            payload.start_time,
-            payload.service_minutes,
-            response["optimal"],
-        )
-        return response
+        return await run_in_threadpool(finish_result, points, response, payload, include_exports)
 
 
-async def optimize_fleet(payload, points, durations, distances, windows, end_index, snaps):
+async def optimize_fleet(
+    payload, points, durations, distances, windows, end_index, snaps, include_exports=True
+):
     try:
         solution = await run_in_threadpool(
             solve_fleet,
@@ -272,8 +376,26 @@ async def optimize_fleet(payload, points, durations, distances, windows, end_ind
         raise HTTPException(422, str(exc))
     except ValueError as exc:
         raise HTTPException(422, str(exc))
+
+    async def road_for(solved):
+        order = solved["order"]
+        if len(order) < 2 or all(i == end_index for i in order):
+            return {"type": "LineString", "coordinates": []}
+        road = await osrm(
+            "route",
+            coordinates([points[i] for i in order]),
+            overview="full",
+            geometries="geojson",
+            steps="false",
+            continue_straight="false",
+        )
+        return checked_geometry(road)
+
+    geometries = await asyncio.gather(*(road_for(solved) for solved in solution["routes"]))
     routes = []
-    for vehicle, solved, color in zip(payload.vehicles, solution["routes"], COLORS):
+    for vehicle, solved, color, geometry in zip(
+        payload.vehicles, solution["routes"], COLORS, geometries
+    ):
         order = solved["order"]
         schedule = schedule_route(
             order, durations, windows, payload.service_minutes * 60, end_index
@@ -289,17 +411,6 @@ async def optimize_fleet(payload, points, durations, distances, windows, end_ind
             }
             for leg in schedule["legs"]
         ]
-        geometry = {"type": "LineString", "coordinates": []}
-        if legs:
-            road = await osrm(
-                "route",
-                coordinates([points[i] for i in order]),
-                overview="full",
-                geometries="geojson",
-                steps="false",
-                continue_straight="false",
-            )
-            geometry = checked_geometry(road)
         stop_ids = [points[i].id for i in order[1:] if i != end_index]
         original = [0, *[i for i, p in enumerate(points) if p.id in stop_ids]] + (
             [end_index] if payload.return_to_depot and stop_ids else []
@@ -324,13 +435,12 @@ async def optimize_fleet(payload, points, durations, distances, windows, end_ind
             "remaining_stop_ids": stop_ids,
             "matrix": {"ids": [p.id for p in points], "durations": durations},
         }
-        route["exports"] = route_exports(points, route, payload.start_time, payload.service_minutes)
         routes.append(route)
     baseline = sum(r["baseline_seconds"] for r in routes)
     drive = sum(r["drive_seconds"] for r in routes)
     feasible = all(r["baseline_feasible"] for r in routes)
     savings = baseline - drive if feasible else None
-    return {
+    response = {
         "vehicle_routes": routes,
         "vehicle_count": len(routes),
         "optimal": solution["optimal"],
@@ -370,15 +480,19 @@ async def optimize_fleet(payload, points, durations, distances, windows, end_ind
             }
             for p, snap in zip(points, snaps)
         ],
-        "driver_sheet_html": driver_sheet(
-            points, routes, payload.start_time, payload.service_minutes, solution["optimal"]
-        ),
     }
+    return await run_in_threadpool(finish_result, points, response, payload, include_exports)
 
 
 def checked_geometry(road):
     routes = road.get("routes", [])
-    geometry = routes[0].get("geometry", {}) if routes else {}
+    geometry = (
+        routes[0].get("geometry", {})
+        if isinstance(routes, list) and routes and isinstance(routes[0], dict)
+        else {}
+    )
+    if not isinstance(geometry, dict):
+        geometry = {}
     coords = geometry.get("coordinates")
     if (
         geometry.get("type") != "LineString"

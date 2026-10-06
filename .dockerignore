@@ -9,3 +9,5 @@ htmlcov
 coverage.xml
 .env
 work
+node_modules
+outputs
