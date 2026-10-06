@@ -122,11 +122,19 @@ async def fetch_osrm(key, service, coordinates, params):
                             raise ValueError("Incomplete road matrix")
                         if any(
                             v is not None
-                            and (not isinstance(v, (int, float)) or not isfinite(v) or v < 0)
+                            and (
+                                isinstance(v, bool)
+                                or not isinstance(v, (int, float))
+                                or not isfinite(v)
+                                or v < 0
+                            )
                             for row in matrix
                             for v in row
                         ):
                             raise ValueError("Invalid road matrix")
+                    snaps = data.get("sources", [])
+                    if not isinstance(snaps, list) or any(not valid_snap(snap) for snap in snaps):
+                        raise ValueError("Invalid snapped-road location")
                 cache[key] = (time.monotonic(), data)
                 cache.move_to_end(key)
                 while len(cache) > 64:
@@ -141,6 +149,26 @@ async def fetch_osrm(key, service, coordinates, params):
                 await asyncio.sleep(0.4)
     finally:
         pending.pop(key, None)
+
+
+def valid_snap(snap):
+    if not isinstance(snap, dict):
+        return False
+    location, distance = snap.get("location"), snap.get("distance", 0)
+    return (
+        isinstance(location, list)
+        and len(location) == 2
+        and all(
+            isinstance(v, (int, float)) and not isinstance(v, bool) and isfinite(v)
+            for v in location
+        )
+        and -180 <= location[0] <= 180
+        and -90 <= location[1] <= 90
+        and isinstance(distance, (int, float))
+        and not isinstance(distance, bool)
+        and isfinite(distance)
+        and distance >= 0
+    )
 
 
 def coordinates(locations):
@@ -241,7 +269,7 @@ async def optimize(payload: OptimizeRequest, include_exports: bool = True):
                 422, "A stop is on a disconnected road network. Move that pin to a reachable road."
             )
         if any(
-            not isinstance(v, (int, float)) or not isfinite(v) or v < 0
+            isinstance(v, bool) or not isinstance(v, (int, float)) or not isfinite(v) or v < 0
             for matrix in (durations, distances)
             for row in matrix
             for v in row
@@ -250,6 +278,10 @@ async def optimize(payload: OptimizeRequest, include_exports: bool = True):
                 502, "The routing service returned invalid road durations or distances."
             )
         snaps = table.get("sources", [])
+        if snaps and len(snaps) != n:
+            raise HTTPException(
+                502, "The routing service returned incomplete snapped-road locations."
+            )
         if any(p.get("distance", 0) > 5000 for p in snaps):
             raise HTTPException(
                 422, "A pin is more than 5 km from a drivable road. Move it closer to a road."
@@ -501,7 +533,12 @@ def checked_geometry(road):
         or any(
             not isinstance(p, list)
             or len(p) < 2
-            or any(not isinstance(v, (int, float)) or not isfinite(v) for v in p[:2])
+            or any(
+                isinstance(v, bool) or not isinstance(v, (int, float)) or not isfinite(v)
+                for v in p[:2]
+            )
+            or not -180 <= p[0] <= 180
+            or not -90 <= p[1] <= 90
             for p in coords
         )
     ):

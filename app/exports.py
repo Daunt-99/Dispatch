@@ -13,7 +13,7 @@ def clock(start_time, offset):
     return f"{minutes // 60:02}:{minutes % 60:02}" + (f" (+{day}d)" if day else "")
 
 
-def route_exports(points, result, start_time, service_minutes):
+def route_exports(points, result, start_time, service_minutes, source_note=None):
     by_id = {p.id: p for p in points}
     ordered = [by_id[i] for i in result["order"]]
     coord = lambda p: f"{p.lat:.6f},{p.lng:.6f}"
@@ -66,6 +66,10 @@ def route_exports(points, result, start_time, service_minutes):
         )
     output = io.StringIO(newline="")
     writer = csv.writer(output)
+
+    def write_row(values):
+        writer.writerow(values + ([source_note] if source_note else []))
+
     writer.writerow(
         [
             "Sequence",
@@ -81,6 +85,7 @@ def route_exports(points, result, start_time, service_minutes):
             "Window opens",
             "Window closes",
         ]
+        + (["Source"] if source_note else [])
     )
     safe = lambda value: (
         "'" + value
@@ -88,7 +93,7 @@ def route_exports(points, result, start_time, service_minutes):
         else value
     )
     first = ordered[0]
-    writer.writerow(
+    write_row(
         [
             0,
             safe(first.name),
@@ -107,7 +112,7 @@ def route_exports(points, result, start_time, service_minutes):
     for i, leg in enumerate(result["legs"], 1):
         p = by_id[leg["to_id"]]
         window = p.time_window
-        writer.writerow(
+        write_row(
             [
                 i,
                 safe(p.name),
@@ -127,6 +132,9 @@ def route_exports(points, result, start_time, service_minutes):
     ET.register_namespace("", ns)
     tag = lambda name: f"{{{ns}}}{name}"
     root = ET.Element(tag("gpx"), version="1.1", creator="Dispatch")
+    if source_note:
+        metadata = ET.SubElement(root, tag("metadata"))
+        ET.SubElement(metadata, tag("desc")).text = source_note
     rte = ET.SubElement(root, tag("rte"))
     ET.SubElement(rte, tag("name")).text = "Dispatch delivery order"
     for p in ordered:

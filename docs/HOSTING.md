@@ -5,7 +5,7 @@ The service is deployed in Ohio on the Free instance type, with deployment after
 CI checks pass and `/api/health` as its health check. The initial Docker release
 was verified on October 5, 2026: healthy Python/OR-Tools backend, business search
 dropdown, and a proven optimal ten-stop Chicago route (53.8 minutes driving
-versus 107.5 in entered order). That initial release had 104 passing Python tests. The landing/demo/performance update has 131 passing Python tests, 12 Node helper cases, clean Ruff/mypy checks, and 95.13% branch-inclusive coverage; see [validation](../VALIDATION.md) for deployment and CI status.
+versus 107.5 in entered order). That initial release had 104 passing Python tests. The landing/demo/performance update has 140 passing Python tests, 12 Node helper cases, clean Ruff/mypy checks, and 95.05% branch-inclusive coverage; see [validation](../VALIDATION.md) for deployment and CI status.
 
 Dispatch needs a Python server for the native OR-Tools solver. The repository's
 `render.yaml` creates one **free Docker web service**, with no paid database,

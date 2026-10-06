@@ -5,20 +5,32 @@ import shutil
 import tarfile
 import tempfile
 from pathlib import Path
+from time import sleep
+from urllib.error import URLError
 from urllib.request import urlopen
 
 
 def download(url: str, target: Path) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_suffix(target.suffix + ".part")
-    try:
-        with urlopen(url, timeout=120) as source, temporary.open("wb") as output:
-            shutil.copyfileobj(source, output)
-        if not temporary.stat().st_size:
-            raise ValueError("The region download was empty.")
-        temporary.replace(target)
-    finally:
-        temporary.unlink(missing_ok=True)
+    for attempt in range(3):
+        try:
+            with urlopen(url, timeout=120) as source, temporary.open("wb") as output:
+                shutil.copyfileobj(source, output)
+            if not temporary.stat().st_size:
+                raise ValueError("The region download was empty.")
+            temporary.replace(target)
+            return
+        except (OSError, URLError):
+            if attempt == 2:
+                raise
+            delay = 2 ** (attempt + 1)
+            print(
+                f"Region download attempt {attempt + 1}/3 failed; retrying in {delay}s.", flush=True
+            )
+            sleep(delay)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 def extract_photon(archive: Path, destination: Path) -> None:

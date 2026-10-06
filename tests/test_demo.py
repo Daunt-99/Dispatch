@@ -293,3 +293,54 @@ def test_repeated_qr_url_is_cached_but_changed_url_is_encoded(monkeypatch):
     assert printing.qr_svg("https://maps.google.com/?a=1") == first
     assert printing.qr_svg("https://maps.google.com/?a=2") != first
     assert len(targets) == 2
+
+
+def test_sample_csv_and_gpx_carry_cached_provenance(client):
+    import csv
+    import io
+    from xml.etree import ElementTree as ET
+
+    exports = client.get("/api/demo/exports").json()["vehicles"][0]["exports"]
+    rows = list(csv.DictReader(io.StringIO(exports["csv"].lstrip("\ufeff"))))
+    assert rows and all("not a live result" in row["Source"] for row in rows)
+    root = ET.fromstring(exports["gpx"])
+    desc = root.find(
+        "{http://www.topografix.com/GPX/1/1}metadata/{http://www.topografix.com/GPX/1/1}desc"
+    )
+    assert desc is not None and "Cached Chicago sample" in desc.text
+
+
+@pytest.mark.parametrize(
+    "sources",
+    [
+        None,
+        [None],
+        [{"location": [-87, 91]}],
+        [{"location": [-87, 41], "distance": "far"}],
+        [{"location": [False, 41]}],
+    ],
+)
+def test_malformed_snap_data_fails_explicitly_without_cache(client, sources):
+    def roads(req):
+        response = road_response(req).json()
+        response["sources"] = sources
+        return httpx.Response(200, json=response)
+
+    main.app.state.client = httpx.AsyncClient(transport=httpx.MockTransport(roads))
+    assert client.post("/api/optimize", json=payload()).status_code == 502
+    assert not main.cache
+
+
+def test_boolean_road_cost_and_out_of_range_geometry_are_invalid(client):
+    def roads(req):
+        data = road_response(req).json()
+        if "/table/" in req.url.path:
+            data["durations"][0][1] = True
+        return httpx.Response(200, json=data)
+
+    main.app.state.client = httpx.AsyncClient(transport=httpx.MockTransport(roads))
+    assert client.post("/api/optimize", json=payload()).status_code == 502
+    with pytest.raises(HTTPException):
+        main.checked_geometry(
+            {"routes": [{"geometry": {"type": "LineString", "coordinates": [[180.1, 41], [0, 0]]}}]}
+        )

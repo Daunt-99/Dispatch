@@ -158,3 +158,40 @@ def test_compose_ci_and_license_contract():
     assert "[push, pull_request]" in (root / ".github/workflows/test.yml").read_text()
     assert "--cov-report=html" in (root / ".github/workflows/test.yml").read_text()
     assert "Permission is hereby granted" in (root / "LICENSE").read_text()
+
+
+def test_region_download_retries_timeouts_atomically(tmp_path, monkeypatch):
+    calls, delays = [], []
+    target = tmp_path / "region.pbf"
+    target.write_bytes(b"existing")
+
+    def download(*args, **kwargs):
+        calls.append(kwargs["timeout"])
+        if len(calls) < 3:
+            raise TimeoutError("temporary timeout")
+        return io.BytesIO(b"new region")
+
+    monkeypatch.setattr(prepare_data, "urlopen", download)
+    monkeypatch.setattr(prepare_data, "sleep", delays.append)
+    prepare_data.download("https://test.invalid/region", target)
+    assert calls == [120] * 3 and delays == [2, 4] and target.read_bytes() == b"new region"
+    assert not target.with_suffix(".pbf.part").exists()
+
+
+def test_region_download_exhausted_retries_preserve_prior_file(tmp_path, monkeypatch):
+    from urllib.error import URLError
+
+    target = tmp_path / "region.pbf"
+    target.write_bytes(b"existing")
+    calls = []
+
+    def fail(*args, **kwargs):
+        calls.append(1)
+        raise URLError("offline")
+
+    monkeypatch.setattr(prepare_data, "urlopen", fail)
+    monkeypatch.setattr(prepare_data, "sleep", lambda seconds: None)
+    with pytest.raises(URLError):
+        prepare_data.download("https://test.invalid/region", target)
+    assert len(calls) == 3 and target.read_bytes() == b"existing"
+    assert not target.with_suffix(".pbf.part").exists()

@@ -23,10 +23,15 @@ def export_artifact(snapshot):
     points = [payload.current_position or payload.depot, *payload.stops]
     if payload.current_position:
         points.append(payload.depot)
+    note = (
+        ("Cached Chicago sample — not a live result. Captured " + response["captured_at"] + ".")
+        if response.get("cached_sample")
+        else None
+    )
     if "exports" not in response["vehicle_routes"][0]:
         for route in response["vehicle_routes"]:
             route["exports"] = route_exports(
-                points, route, payload.start_time, payload.service_minutes
+                points, route, payload.start_time, payload.service_minutes, note
             )
     return {
         "vehicles": [

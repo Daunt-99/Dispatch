@@ -44,3 +44,5 @@ Check `docker compose logs --tail=100 osrm photon dispatch`. Missing OSRM files 
 Docker is absent on the development Mac; the regional workflow supplies container build/start validation. Self-hosted routing/search still use OSM tiles and Google/Apple navigation over the internet. Data can be stale and never includes live traffic. Public deployment requires TLS, trusted proxies, and an appropriate gateway.
 
 Sources: [official OSRM workflow](https://github.com/Project-OSRM/osrm-backend), [Photon usage](https://github.com/komoot/photon/blob/master/docs/usage.md), [GeoFabrik Luxembourg](https://download.geofabrik.de/europe/luxembourg.html), [Photon regional directory](https://download1.graphhopper.com/public/europe/luxemburg/).
+
+Dataset initialization retries network failures up to three times (120-second read timeout per attempt, with 2/4-second backoff). Downloads stay atomic: partial files never replace a previous dataset or mark an index ready. A persistent provider outage still fails explicitly; retry preparation once the dataset host recovers.
