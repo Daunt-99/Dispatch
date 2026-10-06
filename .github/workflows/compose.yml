@@ -9,6 +9,9 @@ jobs:
   smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      # Same Luxembourg coverage; avoid making CI depend on one dataset host.
+      PBF_URL: https://download.openstreetmap.fr/extracts/europe/luxembourg-latest.osm.pbf
     steps:
       - uses: actions/checkout@v4
       - run: docker compose config --quiet
