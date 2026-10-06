@@ -55,6 +55,6 @@ CI runs tests, Node helper checks, Ruff and mypy on every push and pull request,
 - [Luxembourg Compose / other regions](docs/SELF_HOST.md)
 - [API key, rate limits, file formats, solver and limits](docs/DETAILS.md)
 - [GitHub description, topics and social preview notes](docs/REPOSITORY.md)
-- [Validation](VALIDATION.md) · [Recorded map video](app/static/demo-route.mp4) · [Full ten-stop screenshot](docs/dispatch-ten-stops.png)
+- [Validation](VALIDATION.md) · [Plan → optimize → export walkthrough](app/static/demo-route.mp4) · [Full ten-stop screenshot](docs/dispatch-ten-stops.png)
 
 No new runtime dependencies for this iteration. **Terser** is a pinned build-only JavaScript dependency because reliable minification needs a parser; generated assets are committed, so running the Python app or Docker image needs no Node installation. Existing Segno generates QR codes offline. Code is [MIT licensed](LICENSE); Leaflet retains its license and OpenStreetMap attribution/policies apply.

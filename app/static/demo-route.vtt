@@ -1,0 +1,15 @@
+WEBVTT
+
+00:00.000 --> 00:03.600
+Plan: add ten delivery stops and keep your entered order.
+
+00:03.600 --> 00:08.200
+Optimize: OR-Tools chooses the order using directed road travel times.
+
+00:08.200 --> 00:14.800
+Compare: see entered-order driving time versus optimized driving time.
+These are recorded sample estimates, not guaranteed savings or live traffic.
+
+00:14.800 --> 00:20.834
+Go: open the Google Maps sections or Apple Maps legs, or download CSV and GPX.
+Navigation apps recalculate their own routes. Demonstration timing is edited.

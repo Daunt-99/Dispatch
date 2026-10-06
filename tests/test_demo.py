@@ -53,6 +53,26 @@ def test_dynamic_benchmark_and_honest_missing_data(client, tmp_path, monkeypatch
     assert "No savings estimate is invented" in client.get("/").text
 
 
+def test_landing_walkthrough_assets_and_recorded_provenance(client):
+    page = client.get("/").text
+    assert "Watch a delivery plan become a route." in page
+    assert "edited timing, recorded road estimates, no live traffic" in page
+    assert 'aria-label="Dispatch walkthrough:' in page
+    assert "controls autoplay muted loop playsinline" in page
+    assert "prefers-reduced-motion: reduce" in page and "video.pause()" in page
+    video = client.get("/static/demo-route.mp4?v=walkthrough-2")
+    assert video.status_code == 200 and video.headers["content-type"] == "video/mp4"
+    assert video.content[4:8] == b"ftyp"
+    assert client.get("/static/demo-walkthrough-poster.jpg").content[:2] == b"\xff\xd8"
+    captions = client.get("/static/demo-route.vtt")
+    assert captions.status_code == 200 and captions.text.startswith("WEBVTT")
+    assert 'kind="captions"' in page and 'srclang="en"' in page
+    for chapter in ["Plan:", "Optimize:", "Compare:", "Go:"]:
+        assert chapter in captions.text
+    assert "not guaranteed savings or live traffic" in captions.text
+    assert "Navigation apps recalculate" in captions.text
+
+
 def test_cached_sample_available_during_provider_outage_and_isolated(client):
     app_client = httpx.AsyncClient(transport=httpx.MockTransport(lambda req: httpx.Response(503)))
     main.app.state.client = app_client
