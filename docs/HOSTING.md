@@ -17,7 +17,7 @@ solver's guarantees nor its explicit provider and feasibility errors.
 
 1. Sign in to [Render](https://dashboard.render.com/) and verify your email.
 2. Connect GitHub and allow Render access to this repository. When installing
-   its GitHub app, select only `dispatch-route-optimizer` if possible.
+   its GitHub app, select only `Dispatch` if possible.
 3. Create a Blueprint from this repository and its `main` branch. Review that
    the web service says **Free** before deploying. Alternatively create a Docker
    web service with the same settings from `render.yaml`.

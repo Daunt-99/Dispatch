@@ -9,10 +9,10 @@ Plan up to **10 delivery stops across 1–4 vehicles** with Google OR-Tools, rea
 
 The free demo opens with an already optimized, **clearly labeled cached Chicago sample**, then requests a live refresh. The recorded [road benchmark](docs/benchmark.md) measures savings; it is not a guarantee. Render may take about a minute to wake after inactivity.
 
-[![Tests and coverage](https://github.com/Daunt-99/dispatch-route-optimizer/actions/workflows/test.yml/badge.svg)](https://github.com/Daunt-99/dispatch-route-optimizer/actions/workflows/test.yml)
-[![Ruff](https://github.com/Daunt-99/dispatch-route-optimizer/actions/workflows/lint.yml/badge.svg)](https://github.com/Daunt-99/dispatch-route-optimizer/actions/workflows/lint.yml)
-[![mypy](https://github.com/Daunt-99/dispatch-route-optimizer/actions/workflows/types.yml/badge.svg)](https://github.com/Daunt-99/dispatch-route-optimizer/actions/workflows/types.yml)
-[![Regional Docker stack](https://github.com/Daunt-99/dispatch-route-optimizer/actions/workflows/compose.yml/badge.svg)](https://github.com/Daunt-99/dispatch-route-optimizer/actions/workflows/compose.yml)
+[![Tests and coverage](https://github.com/Daunt-99/Dispatch/actions/workflows/test.yml/badge.svg)](https://github.com/Daunt-99/Dispatch/actions/workflows/test.yml)
+[![Ruff](https://github.com/Daunt-99/Dispatch/actions/workflows/lint.yml/badge.svg)](https://github.com/Daunt-99/Dispatch/actions/workflows/lint.yml)
+[![mypy](https://github.com/Daunt-99/Dispatch/actions/workflows/types.yml/badge.svg)](https://github.com/Daunt-99/Dispatch/actions/workflows/types.yml)
+[![Regional Docker stack](https://github.com/Daunt-99/Dispatch/actions/workflows/compose.yml/badge.svg)](https://github.com/Daunt-99/Dispatch/actions/workflows/compose.yml)
 
 ## Run locally
 

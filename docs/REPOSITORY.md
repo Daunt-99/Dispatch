@@ -1,5 +1,7 @@
 # GitHub metadata notes
 
+Repository: [Daunt-99/Dispatch](https://github.com/Daunt-99/Dispatch).
+
 Suggested description: **Delivery route planner for up to ten stops and four vehicles, using Google OR-Tools, directed OSRM road times and Leaflet. Honest feasibility and optimality labels.**
 
 Suggested topics: `route-optimization`, `vehicle-routing`, `ortools`, `cp-sat`, `osrm`, `openstreetmap`, `leaflet`, `fastapi`, `delivery`, `python`.
