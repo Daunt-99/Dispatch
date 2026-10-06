@@ -158,7 +158,10 @@ def test_compose_ci_and_license_contract():
     assert "[push, pull_request]" in (root / ".github/workflows/test.yml").read_text()
     assert "--cov-report=html" in (root / ".github/workflows/test.yml").read_text()
     regional_ci = (root / ".github/workflows/compose.yml").read_text()
-    assert "PBF_URL: https://download.openstreetmap.fr/extracts/europe/luxembourg-latest.osm.pbf" in regional_ci
+    assert (
+        "PBF_URL: https://download.openstreetmap.fr/extracts/europe/luxembourg-latest.osm.pbf"
+        in regional_ci
+    )
     assert "docker compose exec -T dispatch python /tmp/compose_smoke.py" in regional_ci
     assert "Permission is hereby granted" in (root / "LICENSE").read_text()
 
