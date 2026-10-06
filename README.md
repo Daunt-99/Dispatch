@@ -35,6 +35,8 @@ Open [the planner](http://127.0.0.1:8000/app). `/` is the landing page; `/planne
 
 ## Development and documentation
 
+Development builds require Node 22+; the deployed Python app does not.
+
 ```sh
 pip install -r requirements-dev.txt
 npm ci --ignore-scripts
