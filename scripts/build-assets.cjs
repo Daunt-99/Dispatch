@@ -4,7 +4,7 @@ const {minify}=require('terser');
 async function build(){
  const root=path.join(__dirname,'../app/static'),out=path.join(root,'built');await fs.mkdir(out,{recursive:true});
  const manifest={};
- for(const name of ['app.js','route-utils.js','plan-utils.js','demo-utils.js','tools.js','library.js','import-review.js','style.css','site.css']){
+ for(const name of ['app.js','route-utils.js','plan-utils.js','demo-utils.js','tools.js','library.js','driver.js','import-review.js','style.css','site.css']){
   let source=await fs.readFile(path.join(root,name),'utf8');
   if(name.endsWith('.js'))source=(await minify(source,{module:name==='tools.js',toplevel:name==='app.js',compress:true,mangle:true})).code;
   else source=source.replace(/\/\*[\s\S]*?\*\//g,'').replace(/\s+/g,' ').replace(/\s*([{};:,])\s*/g,'$1').trim();

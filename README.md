@@ -27,9 +27,10 @@ Open [the planner](http://127.0.0.1:8000/app). `/` is the landing page; `/planne
 ## Plan and drive
 
 - Search for locations or drag map pins. Reorder deliveries to compare costs instantly from the same directed road matrix.
-- Add vehicles, capacity, demand, optional same-day delivery windows, or reoptimize remaining stops from your current position.
+- Add vehicles with separate starts, capacities, delivery windows, per-stop service, and mandatory breaks. Choose least driving, earliest fleet finish, or balanced workload.
 - Import CSV coordinates or review address-only matches, including delivery notes and per-stop service time. Save/load JSON plans and keep named plans and customers in this browser. Files exclude API keys and solved results.
-- Open Google/Apple Maps links, export CSV/GPX, or print driver sheets with locally generated route QR codes. Exports and printing load on demand.
+- Use phone-friendly Driver mode for notes, navigation, delivery/failure/skip progress and retries. Prepare offline access to a saved run; reconnect for new road estimates.
+- Open Google/Apple Maps links, export CSV/GPX, or print driver sheets with route QR codes. Archive runs and back up plans/progress as files.
 
 **No straight-line fallback or live traffic.** Optimality requires a proof; feasible results without one are labeled unproven. Infeasibility returns 422, unknown feasibility after a search limit 503, and road-provider failures 502. A recorded sample is never substituted for a changed/custom plan. Navigation apps recalculate routes and do not enforce windows. [Full method and limits](docs/DETAILS.md).
 
@@ -49,6 +50,7 @@ mypy
 
 CI runs tests, Node helper checks, Ruff and mypy on every push and pull request, with an **80% branch-inclusive coverage gate** and downloadable HTML/XML reports. CI also rebuilds assets and checks that committed minified files match their sources. The regional Docker workflow checks real Luxembourg providers when deployment/app files change.
 
+- [Driver workflow, saved plans, offline access and fleet goals](docs/DRIVER.md)
 - [Measured before/after latency and profiling](docs/PERFORMANCE.md) · `python scripts/performance.py --lean`
 - [Real road savings benchmark](docs/benchmark.md) · `python scripts/benchmark.py`
 - [Free hosting and health monitoring](docs/HOSTING.md)

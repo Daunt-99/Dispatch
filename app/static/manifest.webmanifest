@@ -1,0 +1,1 @@
+{"name":"Dispatch driver","short_name":"Dispatch","start_url":"/app?driver=1","scope":"/","display":"standalone","background_color":"#f8f9f6","theme_color":"#17303c","icons":[{"src":"/static/app-icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any"}]}

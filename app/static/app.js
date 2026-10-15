@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const recorded = JSON.parse($('sample-data').textContent);
 const sample = DispatchPlans.restore({version:1,plan:recorded.plan});
 let state = structuredClone(sample), result = null, editingId = null, adding = false, busy = false, placement = false, toastTimer;
-let searchTimer, searchController, searchVersion=0, suggestions=[], activeSuggestion=-1, searchNeedsSelection=false, selectedAddress='', locationReady=true;
+let searchTimer, searchController, searchVersion=0, suggestions=[], activeSuggestion=-1, searchNeedsSelection=false, selectedAddress='', locationReady=true, editingVehicle=null;
 try {
   const saved = JSON.parse(localStorage.getItem('dispatch-route-v1'));
   const restored=DispatchPlans.restoreLocal(saved,sample);if(restored)state=restored;
@@ -35,7 +35,7 @@ const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
 let tileWarning = false;
 tiles.on('tileerror',()=>{if(!tileWarning){tileWarning=true;toast('Some map tiles could not load. Check your internet connection.');}});
 let markers = new Map(), routeLayer = null;
-const pointById = id => [state.depot,...state.stops,state.currentPosition].filter(Boolean).find(p=>p.id===id);
+const pointById = id => [state.depot,...state.stops,state.currentPosition,...state.vehicles.map(v=>v.start_location)].filter(Boolean).find(p=>p.id===id);
 const node = (tag, cls, text) => {const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
 const mins = seconds => Math.round(seconds/60);
 function duration(seconds){const m=mins(seconds);return m>=60?`${Math.floor(m/60)}h ${m%60}m`:`${m} min`;}
@@ -51,7 +51,7 @@ function dirty(message='Stops updated. Optimize again to refresh the route.'){
 }
 function reorderStops(fromId,toId){
   state.stops=DispatchRoutes.reorder(state.stops,fromId,toId);save();
-  if(result){renderResult();render();$('planner-status').textContent=`Entered order changed. Comparison updated from the same ${result.cached_sample?'cached sample ':''}road matrix.`;}else dirty('Entered order changed. Optimize to compare road costs.');
+  if(result?.vehicle_routes.some(r=>r.breaks?.length)){dirty('Entered order changed. Optimize again to verify the comparison against mandatory breaks.');return;}if(result){renderResult();render();$('planner-status').textContent=`Entered order changed. Comparison updated from the same ${result.cached_sample?'cached sample ':''}road matrix.`;}else dirty('Entered order changed. Optimize to compare road costs.');
 }
 function icon(number,depot,color='#f36340'){return L.divIcon({className:'delivery-marker',html:`<div class="pin ${depot?'depot-pin':''}" style="${depot?'':`background:${color}`}">${depot?'⌂':number}</div>`,iconSize:[35,35],iconAnchor:[17,17]});}
 function render(){
@@ -59,7 +59,7 @@ function render(){
   $('vehicle-count').textContent=String(state.vehicles?.length||1);$('vehicle-count-label').textContent=`${state.vehicles?.length||1} ${(state.vehicles?.length||1)===1?'vehicle':'vehicles'}`;
   if(!result){$('result-badge').textContent=`${state.stops.filter(p=>!state.currentMode||!state.completedStopIds.includes(p.id)).length} delivery stops`;$('time-metric-label').textContent=state.vehicles.length>1?'Fleet finish (longest route)':'Total route time';}
   $('stop-count').textContent=`${state.stops.length} stops`;$('depot-btn').textContent=state.depot.name;$('depot-coords').textContent=`${state.depot.lat.toFixed(4)}, ${state.depot.lng.toFixed(4)}`;
-  renderVehicleSettings();
+  renderVehicleSettings();$('objective').value=state.objective||'total_driving';
   $('return-toggle').checked=state.returnToDepot;if(!$('service-time').querySelector(`option[value="${state.serviceMinutes}"]`)){const option=node('option','',`${state.serviceMinutes} minutes`);option.value=String(state.serviceMinutes);$('service-time').append(option);}$('service-time').value=String(state.serviceMinutes);$('start-time').value=state.startTime;
   $('current-toggle').checked=!!state.currentMode;
   $('current-label').textContent=state.currentPosition?`Current position: ${state.currentPosition.lat.toFixed(4)}, ${state.currentPosition.lng.toFixed(4)}${state.currentMode?' · Check delivered stops in the list.':''}`:'No current position set. Use your location or set it on the map.';
@@ -77,43 +77,44 @@ function render(){
     handle.onpointercancel=clearDrag;
     handle.onkeydown=e=>{const d=e.key==='ArrowUp'?-1:e.key==='ArrowDown'?1:0;if(d&&state.stops[i+d]&&!busy){e.preventDefault();reorderStops(p.id,state.stops[i+d].id);document.querySelectorAll('.drag-handle')[i+d]?.focus();}};
     li.append(handle,node('span','stop-number',i+1));
-    if(state.currentMode){const delivered=node('input');delivered.type='checkbox';delivered.checked=state.completedStopIds.includes(p.id);delivered.disabled=busy;delivered.setAttribute('aria-label',`Delivered ${p.name}`);delivered.onchange=()=>{state.completedStopIds=delivered.checked?[...state.completedStopIds,p.id]:state.completedStopIds.filter(id=>id!==p.id);dirty('Remaining deliveries changed. Reoptimize from current position.');};li.append(delivered);li.classList.toggle('completed',delivered.checked);}
+    if(state.currentMode||state.fleetContinuation){const delivered=node('input');delivered.type='checkbox';delivered.checked=state.completedStopIds.includes(p.id);delivered.disabled=busy;delivered.setAttribute('aria-label',`Delivered ${p.name}`);delivered.onchange=()=>{state.completedStopIds=delivered.checked?[...state.completedStopIds,p.id]:state.completedStopIds.filter(id=>id!==p.id);dirty('Remaining deliveries changed. Reoptimize from current position.');};li.append(delivered);li.classList.toggle('completed',delivered.checked);}
     const edit=node('button','stop-edit');edit.type='button';edit.disabled=busy;edit.setAttribute('aria-label',`Edit ${p.name}`);
     edit.append(node('strong','',p.name),node('span','',(p.address||`${p.lat.toFixed(4)}, ${p.lng.toFixed(4)}`)+(p.time_window?` · ${p.time_window.opens}–${p.time_window.closes}`:'')));edit.onclick=()=>openEditor(p.id);li.append(edit);
     const move=node('div','move-buttons');
     [-1,1].forEach(d=>{const b=node('button','',d===-1?'⌃':'⌄');b.disabled=busy||(d===-1?i===0:i===state.stops.length-1);b.setAttribute('aria-label',`Move ${p.name} ${d===-1?'up':'down'}`);b.onclick=()=>{reorderStops(p.id,state.stops[i+d].id);};move.append(b);});li.append(move);$('stop-list').append(li);
   });
   markers.forEach(m=>map.removeLayer(m));markers.clear();
-  [state.depot,...state.stops,...(state.currentMode&&state.currentPosition?[state.currentPosition]:[])].forEach((p,i)=>{
-    const assigned=result?.vehicle_routes?.find(r=>r.remaining_stop_ids.includes(p.id));
-    const seq=state.currentMode&&state.completedStopIds.includes(p.id)?'✓':assigned?(result.vehicle_count>1?`${assigned.vehicle_index+1}.${assigned.order.indexOf(p.id)}`:assigned.order.indexOf(p.id)):result?(result.order.indexOf(p.id)<0?'·':result.order.indexOf(p.id)):i;
-    const marker=L.marker([p.lat,p.lng],{icon:icon(seq,i===0||p===state.currentPosition,assigned?.color),draggable:!busy,keyboard:true,title:`${p.name} — drag to move or press Enter to edit`,alt:p.name}).addTo(map);
+  [state.depot,...state.stops,...state.vehicles.map(v=>v.start_location).filter(Boolean),...(state.currentMode&&state.currentPosition?[state.currentPosition]:[])].forEach((p,i)=>{
+    const assigned=result?.vehicle_routes?.find(r=>r.remaining_stop_ids.includes(p.id)||r.order[0]===p.id);
+    const seq=(state.currentMode||state.fleetContinuation)&&state.completedStopIds.includes(p.id)?'✓':assigned?(result.vehicle_count>1?`${assigned.vehicle_index+1}.${assigned.order.indexOf(p.id)}`:assigned.order.indexOf(p.id)):result?(result.order.indexOf(p.id)<0?'·':result.order.indexOf(p.id)):i;
+    const marker=L.marker([p.lat,p.lng],{icon:icon(seq,i===0||p===state.currentPosition||state.vehicles.some(v=>v.start_location?.id===p.id),assigned?.color),draggable:!busy,keyboard:true,title:`${p.name} — drag to move or press Enter to edit`,alt:p.name}).addTo(map);
     const label=node('span','',p.name);marker.bindTooltip(label,{direction:'top',offset:[0,-12]});
-    marker.on('click',()=>{if(!busy)openEditor(p.id);});
+    marker.on('click',()=>{if(!busy)openEditor(p.id,null,state.vehicles.find(v=>v.start_location?.id===p.id)?.id||null);});
     marker.on('dragend',()=>{const pos=marker.getLatLng();p.lat=Number(pos.lat.toFixed(6));p.lng=Number(pos.lng.toFixed(6));p.address='';dirty(`${p.name} moved. Optimize to refresh.`);});
     markers.set(p.id,marker);
   });
 }
-function fit(){map.invalidateSize({pan:false,animate:false});map.fitBounds(L.latLngBounds([state.depot,...state.stops,...(state.currentMode&&state.currentPosition?[state.currentPosition]:[])].map(p=>[p.lat,p.lng])),{padding:[55,60],maxZoom:14,animate:false});}
-function openEditor(id=null,latlng=null){
-  if(busy)return;adding=id===null;editingId=id;
+function fit(){map.invalidateSize({pan:false,animate:false});map.fitBounds(L.latLngBounds([state.depot,...state.stops,...state.vehicles.map(v=>v.start_location).filter(Boolean),...(state.currentMode&&state.currentPosition?[state.currentPosition]:[])].map(p=>[p.lat,p.lng])),{padding:[55,60],maxZoom:14,animate:false});}
+function openEditor(id=null,latlng=null,vehicleId=null){
+  if(busy)return;editingVehicle=vehicleId;adding=id===null&&!vehicleId;editingId=id;
   if(adding&&state.stops.length>=10){toast('A route supports up to 10 delivery stops. Remove a stop first.');return;}
-  const p=id?pointById(id):{name:`Delivery ${state.stops.length+1}`,lat:latlng?.lat??map.getCenter().lat,lng:latlng?.lng??map.getCenter().lng};
-  $('dialog-title').textContent=adding?'Add delivery stop':id===state.depot.id?'Edit starting point':id===state.currentPosition?.id?'Edit current position':'Edit delivery stop';
-  $('window-fields').hidden=id===state.depot.id||id===state.currentPosition?.id;$('window-toggle').checked=!!p.time_window;$('window-open').value=p.time_window?.opens||'09:00';$('window-close').value=p.time_window?.closes||'17:00';windowControls();
+  const vehicleStart=vehicleId?state.vehicles.find(v=>v.id===vehicleId):null;
+  const p=vehicleStart?(vehicleStart.start_location||{...state.depot,name:`${vehicleStart.name} start`}):id?pointById(id):{name:`Delivery ${state.stops.length+1}`,lat:latlng?.lat??map.getCenter().lat,lng:latlng?.lng??map.getCenter().lng};
+  $('dialog-title').textContent=vehicleStart?'Set vehicle starting location':adding?'Add delivery stop':id===state.depot.id?'Edit starting point':id===state.currentPosition?.id?'Edit current position':'Edit delivery stop';
+  $('window-fields').hidden=!!vehicleStart||id===state.depot.id||id===state.currentPosition?.id;$('window-toggle').checked=!!p.time_window;$('window-open').value=p.time_window?.opens||'09:00';$('window-close').value=p.time_window?.closes||'17:00';windowControls();
   $('demand-field').hidden=$('window-fields').hidden;$('location-demand').disabled=$('window-fields').hidden;$('location-demand').value=String(p.demand??1);
   $('delivery-notes').value=p.delivery_notes||'';$('stop-service').value=p.service_minutes??'';$('location-name').value=p.name;$('location-lat').value=p.lat.toFixed(6);$('location-lng').value=p.lng.toFixed(6);
   resetSearch();selectedAddress=p.address||'';locationReady=!adding||latlng!==null;
   $('location-search').value=p.address||'';$('manual-location').open=false;
   showSelected(selectedAddress||(!adding?'Current map pin. Search above to choose a new location.':latlng?'Using the pin you placed on the map.':''));
-  $('delete-stop').hidden=adding||id===state.depot.id||id===state.currentPosition?.id;$('delete-stop').disabled=state.stops.length<=2;
+  $('delete-stop').hidden=!!vehicleStart||adding||id===state.depot.id||id===state.currentPosition?.id;$('delete-stop').disabled=state.stops.length<=2;
   $('delete-stop').title=state.stops.length<=2?'Keep at least two stops':'';$('location-dialog').showModal();$('location-search').focus();
 }
 $('location-form').onsubmit=e=>{e.preventDefault();if(searchNeedsSelection||!locationReady){$('location-search').setCustomValidity('Choose a matching location, or enter coordinates below.');$('location-search').reportValidity();return;}const name=$('location-name').value.trim();if(!name){$('location-name').setCustomValidity('Enter a location name.');$('location-name').reportValidity();return;}
   const windowEnabled=!$('window-fields').hidden&&$('window-toggle').checked;
   if(windowEnabled&&$('window-open').value>$('window-close').value){$('window-close').setCustomValidity('The closing time must be on or after the opening time on the same day.');$('window-close').reportValidity();return;}
   const p={delivery_notes:$('delivery-notes').value.trim(),service_minutes:$('stop-service').value===''?null:Number($('stop-service').value),demand:$('demand-field').hidden?0:Number($('location-demand').value),time_window:windowEnabled?{opens:$('window-open').value,closes:$('window-close').value}:null,name,lat:Number($('location-lat').value),lng:Number($('location-lng').value),address:selectedAddress};
-  if(adding){state.stops.push({id:crypto.randomUUID(),...p});}else{Object.assign(pointById(editingId),p);}
+  if(editingVehicle){state.vehicles.find(v=>v.id===editingVehicle).start_location={id:`start-${editingVehicle}`, ...p,time_window:null,service_minutes:null};state.currentMode=false;state.currentPosition=null;state.fleetContinuation=state.completedStopIds.length>0;}else if(adding){state.stops.push({id:crypto.randomUUID(),...p});}else{Object.assign(pointById(editingId),p);}
   $('location-dialog').close();dirty();fit();};
 function windowControls(){['window-open','window-close'].forEach(id=>{$(id).disabled=!$('window-toggle').checked;$(id).required=$('window-toggle').checked;$(id).setCustomValidity('');});}
 $('window-toggle').onchange=windowControls;['window-open','window-close'].forEach(id=>$(id).oninput=()=>$('window-close').setCustomValidity(''));
@@ -143,8 +144,8 @@ $('depot-btn').onclick=$('edit-depot').onclick=()=>openEditor(state.depot.id);$(
 function setPlacement(value){placement=value;$('current-map-btn').textContent=value==='current'?'Cancel placing':'Set on map';$('map-add-btn').classList.toggle('active',value);$('map-add-btn').textContent=value===true?'Cancel placing':'+ Place a stop';$('map').style.cursor=value?'crosshair':'';}
 $('map-add-btn').onclick=()=>{setPlacement(!placement);if(placement)toast('Click the map to place a new delivery stop.');};
 map.on('click',e=>{if(placement&&!busy){const current=placement==='current';setPlacement(false);if(current)setCurrentPosition(e.latlng.lat,e.latlng.lng);else openEditor(null,e.latlng);}});
-function setCurrentPosition(lat,lng){state.currentPosition={id:'current-position',name:'Current position',lat:Number(lat.toFixed(6)),lng:Number(lng.toFixed(6))};state.currentMode=true;const now=new Date();state.startTime=`${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;dirty('Current position set. Mark delivered stops, check departure time, then optimize.');fit();}
-$('current-toggle').onchange=e=>{state.currentMode=e.target.checked;dirty('Starting mode changed. Optimize to refresh.');};
+function setCurrentPosition(lat,lng){state.currentPosition={id:'current-position',name:'Current position',lat:Number(lat.toFixed(6)),lng:Number(lng.toFixed(6))};state.currentMode=true;state.vehicles.forEach(v=>delete v.start_location);const now=new Date();state.startTime=`${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;dirty('Current position set. Mark delivered stops, check departure time, then optimize.');fit();}
+$('current-toggle').onchange=e=>{state.currentMode=e.target.checked;state.fleetContinuation=false;if(state.currentMode)state.vehicles.forEach(v=>delete v.start_location);dirty('Starting mode changed. Optimize to refresh.');};
 $('current-map-btn').onclick=()=>{setPlacement(placement==='current'?false:'current');if(placement)toast('Click a drivable road for your current position.');};
 $('gps-btn').onclick=()=>{if(!navigator.geolocation){toast('Location access is unavailable. Set your current position on the map.');return;}$('gps-btn').disabled=true;navigator.geolocation.getCurrentPosition(position=>{$('gps-btn').disabled=false;setCurrentPosition(position.coords.latitude,position.coords.longitude);},error=>{$('gps-btn').disabled=false;toast(`Location unavailable: ${error.message}. Set your position on the map.`);},{enableHighAccuracy:true,timeout:15000,maximumAge:0});};
 $('return-toggle').onchange=e=>{state.returnToDepot=e.target.checked;dirty('Trip type changed. Optimize to refresh.');};
@@ -153,21 +154,21 @@ $('start-time').onchange=e=>{if(!e.target.value){e.target.value=state.startTime;
 $('reset-btn').onclick=()=>{state=structuredClone(sample);setPlacement(false);dirty('Sample route loaded.');showRecordedSample();optimize();};
 function setBusy(value){
   busy=value;document.body.classList.toggle('busy',value);document.querySelector('.result-card').classList.toggle('loading',value&&!result);document.querySelector('.result-card').setAttribute('aria-busy',String(value));
-  ['optimize-btn','reset-btn','depot-btn','edit-depot','return-toggle','service-time','start-time','current-toggle','gps-btn','current-map-btn','fleet-count','save-plan-btn','load-plan-btn','import-csv-btn'].forEach(id=>$(id).disabled=value);
+  ['optimize-btn','reset-btn','depot-btn','edit-depot','return-toggle','service-time','start-time','current-toggle','gps-btn','current-map-btn','fleet-count','objective','library-btn','save-plan-btn','load-plan-btn','import-csv-btn'].forEach(id=>$(id).disabled=value);
   $('optimize-btn').querySelector('span').textContent=value?'Finding the fastest route…':'Optimize route';render();$('export-btn').disabled=!result||(value&&!result.cached_sample);$('print-btn').disabled=!result||(value&&!result.cached_sample);
 }
 function metric(id,value,unit){$(id).replaceChildren(document.createTextNode(value),node('small','',unit));}
 function renderResult(){
-  $('result-title').textContent=result.cached_sample?'Recorded Chicago route':'Your route is ready';$('result-badge').textContent=result.cached_sample?'Cached sample · previously verified':result.optimal?'Minimum driving verified':'Feasible · optimality unproven';$('result-badge').className='result-badge success';
+  $('result-title').textContent=result.cached_sample?'Recorded Chicago route':'Your route is ready';$('result-badge').textContent=result.cached_sample?'Cached sample · previously verified':result.optimal?(result.optimality_label||'Minimum driving verified'):'Feasible · optimality unproven';$('result-badge').className='result-badge success';
   const comparison=DispatchRoutes.compare(state,result);
   if(result.total_seconds>=3600){metric('total-time',`${Math.floor(mins(result.total_seconds)/60)}h ${mins(result.total_seconds)%60}`,'min');}else{metric('total-time',mins(result.total_seconds),'min');}
   metric('distance',(result.distance_meters/1000).toFixed(1),'km');$('time-metric-label').textContent=result.vehicle_count>1?'Fleet finish (longest route)':'Total route time';
   metric('saved-time',comparison.feasible?mins(comparison.saved_seconds):'—','min');
-  $('drive-detail').textContent=`${result.vehicle_count>1?'Fleet total: ':''}${duration(result.drive_seconds)} drive + ${Math.round(result.vehicle_routes.reduce((sum,r)=>sum+r.legs.reduce((n,l)=>n+(l.is_return?0:(pointById(l.to_id).service_minutes??state.serviceMinutes)*60),0),0)/60)} min at stops${result.waiting_seconds?` + ${duration(result.waiting_seconds)} waiting`:''}`;
+  $('drive-detail').textContent=`${result.vehicle_count>1?'Fleet total: ':''}${duration(result.drive_seconds)} drive + ${Math.round(result.vehicle_routes.reduce((sum,r)=>sum+r.legs.reduce((n,l)=>n+(l.is_return?0:(pointById(l.to_id).service_minutes??state.serviceMinutes)*60),0),0)/60)} min at stops${result.break_seconds?` + ${duration(result.break_seconds)} breaks`:''}${result.waiting_seconds?` + ${duration(result.waiting_seconds)} waiting`:''}`;
   $('saved-detail').textContent=comparison.feasible?`${Math.abs(comparison.saved_percent).toFixed(1)}% ${comparison.saved_percent<0?'more':'less'} driving time`:'Entered order misses a time window';
   $('result-note').textContent=`${result.vehicle_count>1?'Same vehicle assignments · ':''}Entered order: ${(comparison.drive_seconds/60).toFixed(1)} min driving${comparison.feasible?'':' (infeasible windows)'} · Optimized: ${(result.drive_seconds/60).toFixed(1)} min${comparison.waiting_seconds?` · Entered-order waiting: ${duration(comparison.waiting_seconds)}`:''}`;
   if(result.cached_sample)$('result-note').textContent+=' · Cached road data, not live';
-  $('planner-status').className='';$('planner-status').textContent=result.cached_sample?`Cached sample captured ${result.captured_at.slice(0,10)}. Not a live result.`:result.optimal?'Minimum driving time verified for these road estimates and constraints.':'Feasible route. Search limit reached; optimality is unproven.';
+  $('planner-status').className='';$('planner-status').textContent=result.cached_sample?`Cached sample captured ${result.captured_at.slice(0,10)}. Not a live result.`:result.optimal?`${result.optimality_label||'Minimum driving verified'} for these road estimates and constraints.`:'Feasible route. Search limit reached; optimality is unproven.';
   $('export-btn').disabled=false;$('print-btn').disabled=false;renderVehicleLegend();renderItinerary();
 }
 function renderItinerary(){
@@ -175,7 +176,7 @@ function renderItinerary(){
   const routes=result.vehicle_routes||[result];
   routes.forEach(route=>{
     const heading=node('div','vehicle-heading');heading.style.borderColor=route.color||'#f36340';heading.append(node('strong','',route.vehicle_name||'Vehicle 1'),node('span','',`${route.stop_count??route.remaining_stop_ids.length} stops · load ${route.load??0} / ${route.capacity??'unlimited'} · ${duration(route.drive_seconds)} driving${route.legs.length?` · finish ${arrival(route.total_seconds)}`:' · Idle'}`));$('itinerary-list').append(heading);
-    if(!route.legs.length)return;
+    (route.breaks||[]).forEach(rest=>$('itinerary-list').append(node('p','driver-break',`Planned rest ${arrival(rest.start_seconds)}–${arrival(rest.end_seconds)} · ${duration(rest.duration_seconds)} · Rest location not specified.`)));if(!route.legs.length)return;
     const rows=[{id:route.order[0],seq:'⌂',time:0,description:result.current_position_mode?'Depart from current position':'Depart from depot'},...route.legs.map((leg,i)=>({id:leg.to_id,seq:leg.is_return?'⌂':i+1,time:leg.service_start_seconds,description:`${duration(leg.duration_seconds)} drive · ${(leg.distance_meters/1000).toFixed(1)} km${leg.is_return?' · Return to depot':` · ${pointById(leg.to_id).service_minutes??state.serviceMinutes} min delivery · demand ${pointById(leg.to_id).demand??1}${leg.waiting_seconds?` · arrive ${arrival(leg.arrival_seconds)}, wait ${duration(leg.waiting_seconds)}`:''}`}`}))];
     rows.forEach(r=>{const row=node('div','itinerary-row');const badge=node('span','stop-number',r.seq);badge.style.color=route.color||'#f36340';row.append(badge);const details=node('div');details.append(node('strong','',pointById(r.id).name),node('p','',r.description));row.append(details,node('span','itinerary-time',arrival(r.time)));$('itinerary-list').append(row);});
   });
@@ -189,8 +190,14 @@ function renderVehicleSettings(){
   if($('vehicle-settings').contains(document.activeElement)&&$('vehicle-settings').children.length===state.vehicles.length)return;
   $('vehicle-settings').replaceChildren();
   state.vehicles.forEach((vehicle,i)=>{const row=node('div','vehicle-setting');const nameLabel=node('label','',`Vehicle ${i+1} name`),name=node('input');name.value=vehicle.name;name.maxLength=80;name.required=true;name.disabled=busy;name.oninput=()=>{if(!name.value.trim()){name.value=vehicle.name;toast('Each vehicle needs a name.');return;}vehicle.name=name.value.trim();dirty('Vehicle updated. Optimize to refresh.');};nameLabel.append(name);
-    const capacityLabel=node('label','',`Capacity ${i+1}`),capacity=node('input');capacity.type='number';capacity.min='0';capacity.max='1000000';capacity.step='1';capacity.placeholder='Unlimited';capacity.value=vehicle.capacity??'';capacity.disabled=busy;capacity.oninput=()=>{if(!capacity.checkValidity()){capacity.reportValidity();capacity.value=vehicle.capacity??'';return;}vehicle.capacity=capacity.value===''?null:Number(capacity.value);dirty('Vehicle capacity changed. Optimize to refresh.');};capacityLabel.append(capacity);row.append(nameLabel,capacityLabel);$('vehicle-settings').append(row);});
+    const capacityLabel=node('label','',`Capacity ${i+1}`),capacity=node('input');capacity.type='number';capacity.min='0';capacity.max='1000000';capacity.step='1';capacity.placeholder='Unlimited';capacity.value=vehicle.capacity??'';capacity.disabled=busy;capacity.oninput=()=>{if(!capacity.checkValidity()){capacity.reportValidity();capacity.value=vehicle.capacity??'';return;}vehicle.capacity=capacity.value===''?null:Number(capacity.value);dirty('Vehicle capacity changed. Optimize to refresh.');};capacityLabel.append(capacity);row.append(nameLabel,capacityLabel);const endpoint=node('div','vehicle-endpoint');endpoint.append(node('p','',vehicle.start_location?`Start: ${vehicle.start_location.name} (${vehicle.start_location.lat.toFixed(4)}, ${vehicle.start_location.lng.toFixed(4)})`:'Starts at the shared depot / current position'));
+    const start=node('button','button secondary','Search starting location');start.type='button';start.disabled=busy;start.onclick=()=>openEditor(null,null,vehicle.id);const shared=node('button','button secondary','Use shared start');shared.type='button';shared.disabled=busy;shared.onclick=()=>{delete vehicle.start_location;dirty('Vehicle start reset. Optimize to refresh.');};endpoint.append(start,shared);row.append(endpoint);
+    const breakLabel=node('label','switch-label'),enabled=node('input');enabled.type='checkbox';enabled.checked=!!vehicle.driver_break;enabled.disabled=busy;breakLabel.append(enabled,document.createTextNode('Mandatory driver break'));const fields=node('div','break-fields');fields.hidden=!enabled.checked;
+    const opens=node('input'),closes=node('input'),minutes=node('input');opens.type=closes.type='time';opens.value=vehicle.driver_break?.opens||'12:00';closes.value=vehicle.driver_break?.closes||'13:00';minutes.type='number';minutes.min='1';minutes.max='120';minutes.step='1';minutes.value=vehicle.driver_break?.duration_minutes||'30';
+    [[opens,'Break opens'],[closes,'Break ends by'],[minutes,'Break minutes']].forEach(([input,title])=>{const label=node('label','',title);input.setAttribute('aria-label',`${vehicle.name} ${title}`);input.disabled=busy;label.append(input);fields.append(label);});
+    const updateBreak=()=>{if(!enabled.checked){delete vehicle.driver_break;}else{if(!opens.value||!closes.value||!minutes.checkValidity()){toast('Enter valid break times and duration.');return;}vehicle.driver_break={opens:opens.value,closes:closes.value,duration_minutes:Number(minutes.value)};}fields.hidden=!enabled.checked;dirty('Driver break changed. Optimize to validate its window.');};enabled.onchange=updateBreak;[opens,closes,minutes].forEach(input=>input.onchange=updateBreak);row.append(breakLabel,fields);$('vehicle-settings').append(row);});
 }
+$('objective').onchange=e=>{state.objective=e.target.value;dirty('Optimization goal changed. Optimize to compare routes.');};
 $('fleet-count').onchange=e=>{state.vehicles=Array.from({length:Number(e.target.value)},(_,i)=>state.vehicles[i]||{id:`v${i+1}`,name:`Vehicle ${i+1}`,capacity:null});dirty('Fleet changed. Optimize to assign deliveries.');};
 async function apiFetch(url,options={}){const key=$('api-key').value;const response=await fetch(url,{...options,headers:{...options.headers,...(key?{'X-API-Key':key}:{})}});return response;}
 async function optimize(){
@@ -217,7 +224,7 @@ $('export-btn').onclick=()=>openTools('export');$('print-btn').onclick=()=>openT
 let pendingPlan=null, importGeneration=0, importController;
 function downloadText(text,name,type){const url=URL.createObjectURL(new Blob([text],{type}));const link=node('a');link.href=url;link.download=name;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 async function checkedRequest(url,value){const response=await apiFetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)});const data=await response.json();if(!response.ok)throw Error(DispatchPlans.errorMessage(data));return data;}
-$('save-plan-btn').onclick=async()=>{try{const data=await checkedRequest('/api/plan/validate',DispatchPlans.file(state));downloadText(JSON.stringify(data,null,2),'dispatch-plan.json','application/json');toast('Plan saved. API key and cached results were excluded.');}catch(error){toast(error.message);}};
+$('save-plan-btn').onclick=async()=>{try{const data=navigator.onLine?await checkedRequest('/api/plan/validate',DispatchPlans.file(state)):DispatchPlans.file(state);downloadText(JSON.stringify(data,null,2),'dispatch-plan.json','application/json');toast('Plan saved. API key and cached results were excluded.');}catch(error){toast(error.message);}};
 $('load-plan-btn').onclick=()=>{if(!busy)$('plan-file').click();};$('import-csv-btn').onclick=()=>{if(!busy)$('csv-file').click();};
 async function previewFile(file,kind){
   importController?.abort();importController=new AbortController();const controller=importController;const generation=++importGeneration;
@@ -230,10 +237,16 @@ async function previewFile(file,kind){
 }
 $('plan-file').onchange=e=>{const file=e.target.files[0];if(file)previewFile(file,'json');e.target.value='';};$('csv-file').onchange=e=>{const file=e.target.files[0];if(file)previewFile(file,'csv');e.target.value='';};
 $('import-dialog').addEventListener('close',()=>{importGeneration++;importController?.abort();pendingPlan=null;});$('close-import').onclick=()=>$('import-dialog').close();$('apply-import').onclick=()=>{if(!pendingPlan||busy)return;state=pendingPlan;pendingPlan=null;$('import-dialog').close();setPlacement(false);dirty('Plan loaded. Optimize to fetch current road estimates.');fit();};
-$('library-btn').onclick=()=>{if(busy)return;DispatchLibrary.open({node,getState:()=>state,toast,loadPlan:async(file)=>{const validated=await checkedRequest('/api/plan/validate',file);state=DispatchPlans.restore(validated);dirty('Saved plan loaded as a new copy. Optimize to refresh road estimates.');fit();},addCustomer:customer=>{if(state.stops.length>=10)throw Error('The plan already has ten stops.');state.stops.push({...customer,id:crypto.randomUUID()});dirty('Customer added. Optimize to refresh.');fit();}});};
+$('library-btn').onclick=()=>{if(busy)return;DispatchLibrary.open({node,getState:()=>state,toast,loadPlan:async(file)=>{if(navigator.onLine){const validated=await checkedRequest('/api/plan/validate',file);state=DispatchPlans.restore(validated);}else{const restored=DispatchPlans.restoreLocal(DispatchPlans.restore(file),sample);if(!restored)throw Error('This saved plan is invalid.');state=restored;}dirty('Saved plan loaded as a new copy. Optimize to refresh road estimates.');fit();},addCustomer:customer=>{if(state.stops.length>=10)throw Error('The plan already has ten stops.');state.stops.push({...customer,id:crypto.randomUUID()});dirty('Customer added. Optimize to refresh.');fit();}});};
+function openDriver(){DispatchDriver.open({node,toast,getState:()=>state,download:downloadText,snapshot:()=>({plan:DispatchPlans.payload(state),result}),reoptimize:async(run,vehicleId)=>{
+  state=DispatchPlans.restore({version:1,plan:run.plan});const done=Object.entries(run.statuses).filter(([,s])=>s.status==='delivered').map(([id])=>id);if(done.length===state.stops.length){toast('All deliveries are complete.');return;}
+  state.completedStopIds=done;const position=run.positions[vehicleId];state.currentMode=false;state.currentPosition=null;state.fleetContinuation=true;state.vehicles=state.vehicles.map(v=>v.id===vehicleId?{...v,start_location:position}:v);
+  const now=new Date();state.startTime=`${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;dirty('Reoptimizing remaining deliveries from the last visited stop. Other vehicle starts stay as saved; no GPS tracking is assumed.');fit();await optimize();if(result&&!result.cached_sample){const next=DispatchDriver.create(DispatchPlans.payload(state),result,run.startedAt);next.id=run.id;next.initialPlannedDriveMinutes=run.initialPlannedDriveMinutes;next.statuses=run.statuses;next.positions=run.positions;next.deliveryIds=run.deliveryIds||run.plan.stops.map(p=>p.id);DispatchDriver.save(localStorage,next);openDriver();}
+}});}
+$('driver-btn').onclick=()=>{if(!busy||result?.cached_sample||DispatchDriver.read(localStorage))openDriver();};
 function showResult(data){
  $('export-dialog')?.close();$('print-dialog')?.close();result=data;if(routeLayer)map.removeLayer(routeLayer);routeLayer=L.geoJSON(result.geometry,{style:feature=>({color:feature?.properties?.color||'#f36340',weight:5,opacity:.9,lineCap:'round',lineJoin:'round'})}).addTo(map);
  routeLayer.bringToBack();map.invalidateSize({pan:false,animate:false});const bounds=routeLayer.getBounds();if(bounds.isValid())map.fitBounds(bounds.extend(L.latLngBounds(result.matrix.ids.map(pointById).map(p=>[p.lat,p.lng]))),{padding:[55,60],animate:false});renderResult();render();
 }
 function showRecordedSample(){if(DispatchDemo.isSample(DispatchPlans.payload(state),recorded.plan))showResult(structuredClone(recorded.result));}
-render();fit();showRecordedSample();if(!result)$('result-note').textContent='Your saved plan is ready. Fetching current road estimates…';optimize();
+render();fit();showRecordedSample();if(!result)$('result-note').textContent='Your saved plan is ready. Fetching current road estimates…';if(navigator.onLine)optimize();else $('planner-status').textContent='Offline. Open Driver mode for a saved run; new road estimates require a connection.';if(new URLSearchParams(location.search).get('driver')==='1')openDriver();

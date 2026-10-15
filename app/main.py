@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import os
 import time
 from collections import OrderedDict
@@ -9,11 +10,12 @@ from typing import Any
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
 
+from .advanced import fixed_schedule, solve_advanced
 from .artifacts import artifacts, export_artifact, finish_result, get_artifact, print_artifact
 from .demo import demo_data, page
 from .files import CsvImport, PlanFile, import_csv
@@ -230,6 +232,16 @@ async def result_print(token: str):
     return await run_in_threadpool(print_artifact, get_artifact(token))
 
 
+@app.get("/sw.js")
+def service_worker():
+    version = hashlib.sha256((STATIC / "built" / "manifest.json").read_bytes()).hexdigest()[:16]
+    return Response(
+        (STATIC / "service-worker.js").read_text().replace("__ASSET_VERSION__", version),
+        media_type="application/javascript",
+        headers={"Service-Worker-Allowed": "/"},
+    )
+
+
 @app.get("/api/health")
 def health():
     return {"status": "ok", "solver": "Google OR-Tools CP-SAT / RoutingModel", "routing": "OSRM"}
@@ -249,6 +261,7 @@ async def optimize(payload: OptimizeRequest, include_exports: bool = True):
         if payload.current_position and payload.return_to_depot:
             end_index = len(points)
             points.append(payload.depot)
+        points.extend(v.start_location for v in payload.vehicles if v.start_location)
         windows = [
             (
                 (seconds(p.time_window.opens) - seconds(payload.start_time)),
@@ -293,7 +306,7 @@ async def optimize(payload: OptimizeRequest, include_exports: bool = True):
             raise HTTPException(
                 422, "A pin is more than 5 km from a drivable road. Move it closer to a road."
             )
-        if len(payload.vehicles) > 1:
+        if len(payload.vehicles) > 1 or advanced_request(payload):
             return await optimize_fleet(
                 payload, points, durations, distances, windows, end_index, snaps, include_exports
             )
@@ -395,20 +408,53 @@ async def optimize(payload: OptimizeRequest, include_exports: bool = True):
         return await run_in_threadpool(finish_result, points, response, payload, include_exports)
 
 
+def advanced_request(payload):
+    return payload.objective != "total_driving" or any(
+        v.start_location or v.driver_break for v in payload.vehicles
+    )
+
+
 async def optimize_fleet(
     payload, points, durations, distances, windows, end_index, snaps, include_exports=True
 ):
     try:
-        solution = await run_in_threadpool(
-            solve_fleet,
-            durations,
-            [v.capacity for v in payload.vehicles],
-            [p.demand for p in points],
-            windows,
-            service_times(payload, points),
-            payload.return_to_depot,
-            end_index,
-        )
+        if advanced_request(payload):
+            indices = {p.id: i for i, p in enumerate(points)}
+            departure = seconds(payload.start_time)
+            solution = await run_in_threadpool(
+                solve_advanced,
+                durations,
+                [v.capacity for v in payload.vehicles],
+                [p.demand for p in points],
+                windows,
+                service_times(payload, points),
+                [indices[v.start_location.id] if v.start_location else 0 for v in payload.vehicles],
+                end_index,
+                [indices[p.id] for p in payload.stops if p.id not in payload.completed_stop_ids],
+                payload.return_to_depot,
+                [
+                    (
+                        seconds(v.driver_break.opens) - departure,
+                        seconds(v.driver_break.closes) - departure,
+                        v.driver_break.duration_minutes * 60,
+                    )
+                    if v.driver_break
+                    else None
+                    for v in payload.vehicles
+                ],
+                payload.objective,
+            )
+        else:
+            solution = await run_in_threadpool(
+                solve_fleet,
+                durations,
+                [v.capacity for v in payload.vehicles],
+                [p.demand for p in points],
+                windows,
+                service_times(payload, points),
+                payload.return_to_depot,
+                end_index,
+            )
     except SolverTimeout as exc:
         raise HTTPException(503, str(exc))
     except InfeasibleRoute as exc:
@@ -436,7 +482,7 @@ async def optimize_fleet(
         payload.vehicles, solution["routes"], COLORS, geometries
     ):
         order = solved["order"]
-        schedule = schedule_route(
+        schedule = solved.get("schedule") or schedule_route(
             order, durations, windows, service_times(payload, points), end_index
         )
         legs = [
@@ -451,12 +497,17 @@ async def optimize_fleet(
             for leg in schedule["legs"]
         ]
         stop_ids = [points[i].id for i in order[1:] if i != end_index]
-        original = [0, *[i for i, p in enumerate(points) if p.id in stop_ids]] + (
+        original = [order[0], *[i for i, p in enumerate(points) if p.id in stop_ids]] + (
             [end_index] if payload.return_to_depot and stop_ids else []
         )
         baseline = sum(durations[a][b] for a, b in zip(original, original[1:]))
-        baseline_schedule = schedule_route(
-            original, durations, windows, service_times(payload, points), end_index
+        baseline_schedule = fixed_schedule(
+            original,
+            durations,
+            windows,
+            service_times(payload, points),
+            end_index,
+            solved.get("breaks", []),
         )
         route = {
             **solved,
@@ -465,6 +516,10 @@ async def optimize_fleet(
             "geometry": geometry,
             "vehicle_id": vehicle.id,
             "vehicle_name": vehicle.name,
+            "objective": payload.objective,
+            "end_id": payload.depot.id if payload.return_to_depot else None,
+            "breaks": solved.get("breaks", []),
+            "break_seconds": sum(rest["duration_seconds"] for rest in solved.get("breaks", [])),
             "color": color,
             "total_seconds": schedule["total_seconds"],
             "waiting_seconds": sum(leg["waiting_seconds"] for leg in legs),
@@ -474,6 +529,7 @@ async def optimize_fleet(
             "remaining_stop_ids": stop_ids,
             "matrix": {"ids": [p.id for p in points], "durations": durations},
         }
+        route.pop("schedule", None)
         routes.append(route)
     baseline = sum(r["baseline_seconds"] for r in routes)
     drive = sum(r["drive_seconds"] for r in routes)
@@ -489,6 +545,7 @@ async def optimize_fleet(
         "total_seconds": max(r["total_seconds"] for r in routes),
         "distance_meters": sum(r["distance_meters"] for r in routes),
         "waiting_seconds": sum(r["waiting_seconds"] for r in routes),
+        "break_seconds": sum(r["break_seconds"] for r in routes),
         "baseline_seconds": baseline,
         "baseline_feasible": feasible,
         "saved_seconds": savings,
@@ -496,8 +553,20 @@ async def optimize_fleet(
         if savings is not None and baseline
         else (0 if savings is not None else None),
         "matrix": {"ids": [p.id for p in points], "durations": durations},
-        "remaining_stop_ids": [p.id for p in points[1:] if p.id != payload.depot.id],
-        "order": [points[0].id] + [id for r in routes for id in r["remaining_stop_ids"]],
+        "remaining_stop_ids": [
+            p.id for p in payload.stops if p.id not in payload.completed_stop_ids
+        ],
+        "order": routes[0]["order"]
+        if len(routes) == 1
+        else [points[0].id] + [id for r in routes for id in r["remaining_stop_ids"]],
+        "objective": payload.objective,
+        "optimality_label": {
+            "total_driving": "Minimum driving verified",
+            "earliest_finish": "Earliest fleet finish verified",
+            "balanced_workload": "Workload objective minimum verified",
+        }[payload.objective]
+        if solution["optimal"]
+        else "Feasible · optimality unproven",
         "geometry": {
             "type": "FeatureCollection",
             "features": [

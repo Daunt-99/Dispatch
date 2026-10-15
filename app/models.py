@@ -1,5 +1,7 @@
 """Shared API, CSV, and plan-file validation contracts."""
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
@@ -35,11 +37,23 @@ class Location(BaseModel):
     demand: int = Field(default=1, ge=0, le=1_000_000, strict=True)
 
 
+class DriverBreak(TimeWindow):
+    duration_minutes: int = Field(ge=1, le=120, strict=True)
+
+    @model_validator(mode="after")
+    def fits_window(self):
+        if seconds(self.closes) - seconds(self.opens) < self.duration_minutes * 60:
+            raise ValueError("The entire break must fit inside its opening/closing window.")
+        return self
+
+
 class Vehicle(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     id: str = Field(min_length=1, max_length=80)
     name: str = Field(min_length=1, max_length=80)
     capacity: int | None = Field(default=None, ge=0, le=1_000_000, strict=True)
+    start_location: Location | None = Field(default=None, exclude_if=lambda value: value is None)
+    driver_break: DriverBreak | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class OptimizeRequest(BaseModel):
@@ -54,6 +68,7 @@ class OptimizeRequest(BaseModel):
         default_factory=lambda: [Vehicle(id="v1", name="Vehicle 1")], min_length=1, max_length=4
     )
     completed_stop_ids: list[str] = Field(default_factory=list, max_length=10)
+    objective: Literal["total_driving", "earliest_finish", "balanced_workload"] = "total_driving"
 
     @model_validator(mode="after")
     def unique_ids(self):
@@ -63,12 +78,23 @@ class OptimizeRequest(BaseModel):
             [self.depot.id]
             + [s.id for s in self.stops]
             + ([self.current_position.id] if self.current_position else [])
+            + [v.start_location.id for v in self.vehicles if v.start_location]
         )
         if len(ids) != len(set(ids)):
             raise ValueError("Each location needs a unique ID.")
         if self.depot.time_window or (self.current_position and self.current_position.time_window):
             raise ValueError("Time windows apply to delivery stops only.")
-        if not self.current_position and (len(self.stops) < 2 or self.completed_stop_ids):
+        if any(v.start_location and v.start_location.time_window for v in self.vehicles):
+            raise ValueError("Time windows apply to delivery stops, not vehicle starts.")
+        if self.current_position and any(v.start_location for v in self.vehicles):
+            raise ValueError(
+                "Choose a shared current position or separate vehicle starts, not both."
+            )
+        if (
+            not self.current_position
+            and not any(v.start_location for v in self.vehicles)
+            and (len(self.stops) < 2 or self.completed_stop_ids)
+        ):
             raise ValueError(
                 "Plan 2–10 stops, or set a current position to reoptimize remaining deliveries."
             )

@@ -6,9 +6,9 @@ OSRM's Table API supplies directed road durations/distances; A→B may differ fr
 
 One vehicle uses OR-Tools **CP-SAT**, preserving the exact model and ten-second search limit. Every remaining delivery is mandatory. Open routes use a zero-cost virtual closing arc instead of a real return trip; continuation with return fixes the original depot endpoint. Costs use integer milliseconds. A cheaper feasible entered order replaces an unproven result; an infeasible baseline is never used as a fallback.
 
-Multiple vehicles use OR-Tools **RoutingModel** with capacity/time dimensions, parallel cheapest insertion, and guided local search with a three-second limit. Every remaining stop is mandatory and assigned once. The objective minimizes **total fleet driving**, not earliest fleet completion or balanced work. Vehicles may be idle. Empty vehicles stay at the common origin, including continuation, without a separate return journey. Unlimited capacity uses the remaining total demand as a finite model bound. Depot demand is ignored; delivery demand is consumed load per assigned run with no replenishment. All vehicles start together at the common depot or current-position snapshot.
+Multiple vehicles use OR-Tools **RoutingModel** with capacity/time dimensions, parallel cheapest insertion, and guided local search with a three-second limit. Every remaining stop is mandatory and assigned once. The default objective minimizes **total fleet driving**. Separate starts, breaks, earliest-finish and balanced driving/service-workload objectives use the advanced RoutingModel path described in [the driver guide](DRIVER.md). Vehicles may be idle. Empty vehicles stay at the common origin, including continuation, without a separate return journey. Unlimited capacity uses the remaining total demand as a finite model bound. Depot demand is ignored; delivery demand is consumed load per assigned run with no replenishment. All vehicles depart at the shared clock; each may have its own start or use the shared depot/current-position snapshot.
 
-Only CP-SAT OPTIMAL or RoutingModel ROUTING_OPTIMAL yields **Minimum driving verified**. Other feasible statuses yield **Feasible · optimality unproven**. Capacity lower-bound contradictions, expired windows, and solver-proven infeasibility yield **422**. Routing failures/timeouts without a proof yield **503**, stating unknown feasibility. Returned fleet schedules are independently checked before publication; verification failure yields 503. No route is fabricated on failure.
+Only CP-SAT OPTIMAL or RoutingModel ROUTING_OPTIMAL yields a minimum-verified label for the **selected objective**; only the driving objective is labeled Minimum driving verified. Other feasible statuses yield **Feasible · optimality unproven**. Capacity lower-bound contradictions, expired windows, and solver-proven infeasibility yield **422**. Routing failures/timeouts without a proof yield **503**, stating unknown feasibility. Returned fleet schedules are independently checked before publication; verification failure yields 503. No route is fabricated on failure.
 
 Reordering uses the cached matrix immediately. Fleet comparisons hold the solved vehicle split fixed and reorder each vehicle's stops according to the entered list. They do not solve a new assignment or compare against an invented capacity-violating single-driver baseline. Savings may be negative. If an entered-order schedule violates a window, savings are suppressed. Fleet driving/distance/wait are sums; elapsed time is the maximum vehicle finish duration.
 
@@ -16,7 +16,7 @@ Reordering uses the cached matrix immediately. Fleet comparisons hold the solved
 
 Clock inputs use the same local day/clock basis, HH:mm. Optional windows constrain **service start**, inclusive of opening and closing. Early arrivals wait; service may finish after closing. Departure and service duration are shared. Default service is an integer 0–60 minutes; imported nonstandard durations appear in the selector. Depot/current-position windows are rejected. Per-stop service_minutes (0–60) overrides the shared default, including zero. No overnight windows, dates, DST/time-zone conversion, or per-vehicle departure.
 
-Normal plans contain 2–10 deliveries. Continuation allows 1–10 total and at least one remaining delivery. Completed IDs must be unique delivery IDs. Turning continuation off restores the full list. Position is a snapshot, not tracking; for a fleet it is a **shared origin for every vehicle**, not independent driver GPS. Round trips end at the original depot; open routes end at the last assigned stop. All-completed plans are rejected.
+Normal plans contain 2–10 deliveries. Continuation allows 1–10 total and at least one remaining delivery. Completed IDs must be unique delivery IDs. Turning continuation off restores the full list. Shared current position is a snapshot for every vehicle, not independent GPS. Driver mode can instead update one separate vehicle start from its last visited stop; other saved starts stay unchanged. Round trips end at the original depot; open routes end at the last assigned stop. All-completed plans are rejected.
 
 ## Files
 
@@ -36,7 +36,7 @@ Google sections contain at most three intermediate waypoints and join endpoint-t
 
 ## Backend access
 
-`DISPATCH_API_KEY` optionally requires a constant-time checked `X-API-Key` on `/api/*` except `/api/health`. Root/static and API documentation stay public. No user accounts or key management. The UI key stays in page memory and disappears on refresh. Files/sheets exclude it. Plain `uvicorn` does not automatically load `.env`; supply environment variables in the launcher (Compose reads `.env`).
+`DISPATCH_API_KEY` optionally requires a constant-time checked `X-API-Key` on `/api/*` except `/api/health`. Root/static and API documentation stay public. No user accounts or key management. Driver progress and the local library are browser-local; there is no cross-device synchronization. The UI key stays in page memory and disappears on refresh. Files/sheets exclude it. Plain `uvicorn` does not automatically load `.env`; supply environment variables in the launcher (Compose reads `.env`).
 
 Sliding-minute limits use request client IP: default 60 API and 10 optimize calls/minute. 429 includes `Retry-After` and an explicit message. Invalid limit settings return 503, malformed Content-Length 400, oversized bodies 413 (including streamed bodies). Health is exempt. Counts are bounded to 4,096 client/bucket keys **per process**, not persistent/distributed; restarts clear them, and eviction can reset counts. Uvicorn's trusted proxy settings determine client IP; middleware does not itself trust forwarded headers. Configure `--forwarded-allow-ips` only for trusted proxies and use a gateway/TLS for remote production.
 
@@ -44,7 +44,7 @@ Road data is cached for two minutes (64 entries); search for an hour (128). Conc
 
 ## Data and map limits
 
-No live traffic, priorities, heterogeneous speeds, pickups, multi-trip reloads, separate vehicle starts/ends, balancing objectives, continuous GPS, or turn-by-turn navigation. Optimality applies only to the supplied road matrix rounded to milliseconds, not future traffic or Maps recalculations.
+No live traffic, priorities, heterogeneous speeds, pickups, multi-trip reloads, separate return depots, continuous GPS or turn-by-turn navigation. Separate starting positions, selectable goals and mandatory breaks are supported; see [Driver guide](DRIVER.md) for their exact semantics and limits. Optimality applies only to the supplied road matrix rounded to milliseconds, not future traffic or Maps recalculations.
 
 The browser stores plan locations/settings locally. Search text goes to Photon, coordinates to OSRM, tiles to OSM. Names are not sent to OSRM. Geolocation is requested only through Use my location. Opening navigation links sends coordinates to that provider. Plan files contain precise locations. Autocomplete depends on OSM coverage and can return no matches.
 
@@ -80,3 +80,7 @@ The export modal module, its HTML and driver iframe are fetched only on first us
 ## Local library
 
 Plans & customers stores up to 20 named plan copies and 100 customer addresses on this browser. Loading a named plan validates it and clears solved results. Reusing a customer assigns a fresh stop ID. Existing names replace their entries; removal is explicit. Quota errors are displayed. Export plan JSON for backup; clearing browser data removes the library. There is no cloud sync or new account.
+
+## Driver and offline operation
+
+See [Driver guide](DRIVER.md) for run outcomes, retries, elapsed versus planned metrics, backup formats, goals, starting positions, breaks and the 48-hour advanced schedule horizon. `/sw.js` is public, revalidated and versioned from the built asset manifest. Offline setup is opt-in and precaches only the public `/app` shell and local assets; it never stores authenticated API responses or road/map-provider data. It falls back only for planner navigation/assets, never API calls. Snapshots/progress stay in local storage and are explicitly recorded estimates, not live ETAs.

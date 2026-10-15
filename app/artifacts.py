@@ -23,6 +23,7 @@ def export_artifact(snapshot):
     points = [payload.current_position or payload.depot, *payload.stops]
     if payload.current_position:
         points.append(payload.depot)
+    points.extend(v.start_location for v in payload.vehicles if v.start_location)
     note = (
         ("Cached Chicago sample — not a live result. Captured " + response["captured_at"] + ".")
         if response.get("cached_sample")
@@ -48,6 +49,7 @@ def print_artifact(snapshot):
     points = [payload.depot, *payload.stops] + (
         [payload.current_position] if payload.current_position else []
     )
+    points.extend(v.start_location for v in payload.vehicles if v.start_location)
     html = driver_sheet(
         points,
         result["vehicle_routes"],

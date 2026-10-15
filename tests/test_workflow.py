@@ -60,3 +60,19 @@ def test_per_stop_service_changes_window_feasibility_and_exports(client):
     assert solved["order"][1] == 2
     schedule = schedule_route(solved["order"], matrix, [None, None, (0, 3)], [0, 60, 0])
     assert schedule["feasible"] and schedule["legs"][1]["service_seconds"] == 60
+
+
+def test_offline_shell_route_version_and_assets_are_public_but_never_cache_api(client, monkeypatch):
+    monkeypatch.setenv("DISPATCH_API_KEY", "secret")
+    worker = client.get("/sw.js")
+    assert worker.status_code == 200 and worker.headers["service-worker-allowed"] == "/"
+    assert worker.headers["cache-control"] == "no-cache"
+    assert "__ASSET_VERSION__" not in worker.text
+    assert "url.pathname.startsWith('/api/')" in worker.text
+    assert "url.pathname==='/app'" in worker.text
+    manifest = client.get("/static/manifest.webmanifest").json()
+    assert manifest["start_url"] == "/app?driver=1"
+    page = client.get("/app").text
+    for name in ["driver-btn", "library-btn", "objective", "delivery-notes", "stop-service"]:
+        assert f'id="{name}"' in page
+    assert client.get("/api/optimize").status_code == 401

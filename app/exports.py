@@ -134,6 +134,24 @@ def route_exports(points, result, start_time, service_minutes, source_note=None)
             ]
             + ([safe(p.delivery_notes)] if has_notes else [])
         )
+    for rest in result.get("breaks", []):
+        write_row(
+            [
+                "Break",
+                "Driver break; rest location not specified",
+                "",
+                "",
+                clock(start_time, rest["start_seconds"]),
+                clock(start_time, rest["start_seconds"]),
+                0,
+                0,
+                0,
+                rest["duration_seconds"] / 60,
+                "",
+                "",
+            ]
+            + ([""] if has_notes else [])
+        )
     ns = "http://www.topografix.com/GPX/1/1"
     ET.register_namespace("", ns)
     tag = lambda name: f"{{{ns}}}{name}"

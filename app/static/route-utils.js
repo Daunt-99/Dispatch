@@ -7,6 +7,7 @@
     const next=stops.slice(),[moved]=next.splice(from,1);next.splice(to,0,moved);return next;
   }
   function compare(state,result){
+    if(result.vehicle_routes?.length>=1&&result.vehicle_routes.some(r=>r.breaks?.length)){return {drive_seconds:result.baseline_seconds,total_seconds:result.total_seconds,waiting_seconds:result.waiting_seconds,feasible:result.baseline_feasible,saved_seconds:result.saved_seconds,saved_percent:result.saved_percent};}
     if(result.vehicle_routes?.length>1){
       const parts=result.vehicle_routes.map(r=>compare(state,r));const drive=parts.reduce((s,p)=>s+p.drive_seconds,0),feasible=parts.every(p=>p.feasible);
       return {drive_seconds:drive,total_seconds:Math.max(...parts.map(p=>p.total_seconds)),waiting_seconds:parts.reduce((s,p)=>s+p.waiting_seconds,0),feasible,saved_seconds:feasible?drive-result.drive_seconds:null,saved_percent:feasible?(drive?100*(drive-result.drive_seconds)/drive:0):null};

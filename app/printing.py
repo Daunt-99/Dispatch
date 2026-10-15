@@ -41,9 +41,22 @@ def driver_sheet(
             f'<div class="qr"><h3>{escape(link["label"])}</h3>{qr_svg(link["url"])}<p><a href="{escape(link["url"], quote=True)}">Opens in Google Maps</a></p></div>'
             for link in route["exports"]["google_maps"]
         )
+        rest_note = " ".join(
+            f"Driver break {clock(start_time, rest['start_seconds'])}–{clock(start_time, rest['end_seconds'])}; rest location not specified."
+            for rest in route.get("breaks", [])
+        )
+        proof = (
+            {
+                "total_driving": "Minimum driving verified.",
+                "earliest_finish": "Earliest fleet finish verified.",
+                "balanced_workload": "Workload objective minimum verified.",
+            }.get(route.get("objective", "total_driving"))
+            if optimal
+            else "Feasible route; optimality unproven."
+        )
         capacity = "Unlimited" if route["capacity"] is None else str(route["capacity"])
         pages.append(
-            f'<section style="border-top:8px solid {route["color"]}"><h1>{escape(route["vehicle_name"])}</h1><p>{route["stop_count"]} deliveries · load {route["load"]} / capacity {capacity} · {route["drive_seconds"] / 60:.1f} min driving · finish {clock(start_time, route["total_seconds"])}</p><p>Depart {clock(start_time, 0)} from {escape(by_id[route["order"][0]].name)}. Default service: {service_minutes} min; per-stop overrides apply.</p><table><thead><tr><th>#</th><th>Location</th><th>Arrive</th><th>Service starts</th><th>Wait min</th><th>Demand</th><th>Window</th></tr></thead><tbody>{"".join(rows)}</tbody></table><h2>Scan route sections in order</h2><div class="qrs">{qrs}</div><p class="note">Road estimates without live traffic. {"Minimum driving verified." if optimal else "Feasible route; optimality unproven."} Google Maps recalculates roads and timing and does not enforce delivery windows. Scan every section in order; some Maps products ignore waypoints.</p></section>'
+            f'<section style="border-top:8px solid {route["color"]}"><h1>{escape(route["vehicle_name"])}</h1><p>{route["stop_count"]} deliveries · load {route["load"]} / capacity {capacity} · {route["drive_seconds"] / 60:.1f} min driving · finish {clock(start_time, route["total_seconds"])}</p><p>Depart {clock(start_time, 0)} from {escape(by_id[route["order"][0]].name)}. Default service: {service_minutes} min; per-stop overrides apply.</p><p>{escape(rest_note)}</p><table><thead><tr><th>#</th><th>Location</th><th>Arrive</th><th>Service starts</th><th>Wait min</th><th>Demand</th><th>Window</th></tr></thead><tbody>{"".join(rows)}</tbody></table><h2>Scan route sections in order</h2><div class="qrs">{qrs}</div><p class="note">Road estimates without live traffic. {proof} Google Maps recalculates roads and timing and does not enforce delivery windows. Scan every section in order; some Maps products ignore waypoints.</p></section>'
         )
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Dispatch driver sheets</title><style>body{font:14px system-ui;margin:24px;color:#17242d}section{padding:20px 0;break-after:page}section:last-child{break-after:auto}table{border-collapse:collapse;width:100%;font-size:12px}th,td{padding:8px;border-bottom:1px solid #ddd;text-align:left;vertical-align:top}small,.note{color:#586472}.qrs{display:flex;flex-wrap:wrap;gap:20px}.qr{width:210px;break-inside:avoid}.qr svg{width:190px;height:190px}.qr h3{font-size:12px}a{color:#176ba1}@page{size:A4 landscape;margin:12mm}@media print{body{margin:0}section{border-color:#333!important}thead{display:table-header-group}tr{break-inside:avoid}}</style></head><body>'

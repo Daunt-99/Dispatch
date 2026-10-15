@@ -4,19 +4,21 @@
   const vehicles=state=>state.vehicles||[{id:'v1',name:'Vehicle 1',capacity:null}];
   function payload(state){return {depot:state.depot,stops:state.stops,vehicles:vehicles(state),return_to_depot:state.returnToDepot,
     service_minutes:state.serviceMinutes,start_time:state.startTime,current_position:state.currentMode?state.currentPosition:null,
-    completed_stop_ids:state.currentMode?state.completedStopIds:[]};}
+    completed_stop_ids:(state.currentMode||state.fleetContinuation)?state.completedStopIds:[],objective:state.objective||'total_driving'};}
   function file(state){return {version:1,plan:payload(state)};}
   function restore(data){if(data.version!==1||!data.plan)throw Error('Unsupported plan file version.');const p=data.plan;
     return {depot:p.depot,stops:p.stops,vehicles:p.vehicles,returnToDepot:p.return_to_depot,serviceMinutes:p.service_minutes,
-      startTime:p.start_time,currentMode:!!p.current_position,currentPosition:p.current_position,completedStopIds:p.completed_stop_ids};}
+      startTime:p.start_time,objective:p.objective||'total_driving',fleetContinuation:!p.current_position&&!!p.completed_stop_ids?.length,currentMode:!!p.current_position,currentPosition:p.current_position,completedStopIds:p.completed_stop_ids};}
   function restoreLocal(saved,sample){
     const clock=/^([01]\d|2[0-3]):[0-5]\d$/;
     const validWindow=w=>!w||(clock.test(w.opens)&&clock.test(w.closes)&&w.opens<=w.closes);
     const valid=p=>p&&typeof p.id==='string'&&p.id.length>0&&p.id.length<=80&&typeof p.name==='string'&&p.name.trim()&&p.name.length<=120&&(p.delivery_notes===undefined||(typeof p.delivery_notes==='string'&&p.delivery_notes.length<=1000))&&(p.service_minutes==null||(Number.isInteger(p.service_minutes)&&p.service_minutes>=0&&p.service_minutes<=60))&&validWindow(p.time_window)&&Number.isFinite(p.lat)&&Math.abs(p.lat)<=90&&Number.isFinite(p.lng)&&Math.abs(p.lng)<=180&&(p.demand===undefined||(Number.isInteger(p.demand)&&p.demand>=0&&p.demand<=1000000));
-    if(!saved||!valid(saved.depot)||!Array.isArray(saved.stops)||saved.stops.length>10||!(saved.stops.length>=2||(saved.stops.length===1&&saved.currentMode&&valid(saved.currentPosition)))||!saved.stops.every(valid)||new Set([saved.depot.id,...saved.stops.map(p=>p.id)]).size!==saved.stops.length+1||typeof saved.returnToDepot!=='boolean'||!Number.isInteger(saved.serviceMinutes)||saved.serviceMinutes<0||saved.serviceMinutes>60||!clock.test(saved.startTime))return null;
+    if(!saved||!valid(saved.depot)||!Array.isArray(saved.stops)||saved.stops.length>10||!(saved.stops.length>=2||(saved.stops.length===1&&((saved.currentMode&&valid(saved.currentPosition))||saved.vehicles?.some(v=>valid(v.start_location)))))||!saved.stops.every(valid)||new Set([saved.depot.id,...saved.stops.map(p=>p.id)]).size!==saved.stops.length+1||typeof saved.returnToDepot!=='boolean'||!Number.isInteger(saved.serviceMinutes)||saved.serviceMinutes<0||saved.serviceMinutes>60||!clock.test(saved.startTime))return null;
     const state={...sample,...saved};
     state.currentPosition=valid(saved.currentPosition)&&![saved.depot,...saved.stops].some(p=>p.id===saved.currentPosition.id)?saved.currentPosition:null;
     state.vehicles=Array.isArray(saved.vehicles)&&saved.vehicles.length>=1&&saved.vehicles.length<=4&&new Set(saved.vehicles.map(v=>v.id)).size===saved.vehicles.length&&saved.vehicles.every(v=>typeof v.id==='string'&&v.id.length>0&&typeof v.name==='string'&&v.name.trim()&&v.name.length<=80&&(v.capacity===null||(Number.isInteger(v.capacity)&&v.capacity>=0&&v.capacity<=1000000)))?saved.vehicles:structuredClone(sample.vehicles);
+    if(!['total_driving','earliest_finish','balanced_workload'].includes(state.objective||'total_driving')||state.vehicles.some(v=>(v.start_location&&(!valid(v.start_location)||v.start_location.time_window))||(v.driver_break&&(!validWindow(v.driver_break)||!Number.isInteger(v.driver_break.duration_minutes)||v.driver_break.duration_minutes<1||v.driver_break.duration_minutes>120))))return null;
+    const ids=[state.depot.id,...state.stops.map(p=>p.id),...state.vehicles.map(v=>v.start_location?.id).filter(Boolean),...(saved.currentMode&&state.currentPosition?[state.currentPosition.id]:[])];if(new Set(ids).size!==ids.length)return null;
     state.currentMode=!!saved.currentMode;
     state.completedStopIds=Array.isArray(saved.completedStopIds)?[...new Set(saved.completedStopIds)].filter(id=>saved.stops.some(p=>p.id===id)):[];
     return state;
