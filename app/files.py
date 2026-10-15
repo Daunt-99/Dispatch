@@ -22,8 +22,19 @@ class PlanFile(BaseModel):
 
 def import_csv(text: str) -> dict[str, Any]:
     reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff")), strict=True)
-    required = {"name", "lat", "lng"}
-    allowed = required | {"id", "address", "demand", "opens", "closes"}
+    allowed = {
+        "name",
+        "customer",
+        "lat",
+        "lng",
+        "id",
+        "address",
+        "demand",
+        "opens",
+        "closes",
+        "delivery_notes",
+        "service_minutes",
+    }
     try:
         headers = reader.fieldnames or []
     except csv.Error as exc:
@@ -32,7 +43,10 @@ def import_csv(text: str) -> dict[str, Any]:
             "errors": [{"row": 1, "field": "headers", "message": f"Malformed CSV header: {exc}"}],
         }
     if (
-        not required.issubset(headers)
+        not ("name" in headers or "customer" in headers)
+        or ("name" in headers and "customer" in headers)
+        or not ("address" in headers or {"lat", "lng"}.issubset(headers))
+        or (("lat" in headers) != ("lng" in headers))
         or len(set(headers)) != len(headers)
         or set(headers) - allowed
     ):
@@ -42,11 +56,11 @@ def import_csv(text: str) -> dict[str, Any]:
                 {
                     "row": 1,
                     "field": "headers",
-                    "message": "Use unique headers: name,lat,lng; optional id,address,demand,opens,closes.",
+                    "message": "Use name (or customer) and address or both lat,lng. Optional id,demand,opens,closes,delivery_notes,service_minutes. Headers must be unique.",
                 }
             ],
         }
-    stops, errors, ids = [], [], set()
+    stops, errors, ids, entries, unresolved = [], [], set(), [], []
     try:
         for number, row in enumerate(reader, 2):
             if number > 101:
@@ -70,21 +84,27 @@ def import_csv(text: str) -> dict[str, Any]:
             row = {k: v.strip() for k, v in row.items()}
             if not any(row.values()):
                 continue
+            needs_search = not row.get("lat") and not row.get("lng") and bool(row.get("address"))
             values: dict[str, Any] = {
                 "id": row.get("id") or f"import-{number}",
-                "name": row["name"],
-                "lat": row["lat"],
-                "lng": row["lng"],
+                "name": row.get("name", row.get("customer", "")),
+                "lat": 0 if needs_search else row.get("lat", ""),
+                "lng": 0 if needs_search else row.get("lng", ""),
                 "address": row.get("address", ""),
+                "delivery_notes": row.get("delivery_notes", ""),
             }
             try:
                 values["demand"] = int(row.get("demand") or "1")
+                if row.get("service_minutes"):
+                    values["service_minutes"] = int(row["service_minutes"])
             except ValueError:
                 errors.append(
                     {
                         "row": number,
-                        "field": "demand",
-                        "message": "Demand must be a nonnegative integer.",
+                        "field": "demand"
+                        if not (row.get("demand") or "1").lstrip("-").isdigit()
+                        else "service_minutes",
+                        "message": "Demand and service minutes must be integers.",
                     }
                 )
                 continue
@@ -100,7 +120,16 @@ def import_csv(text: str) -> dict[str, Any]:
                 if p.id in ids:
                     raise ValueError("Duplicate stop ID.")
                 ids.add(p.id)
-                stops.append(p.model_dump())
+                stop = p.model_dump()
+                if needs_search:
+                    if len(p.address) < 3:
+                        raise ValueError("Address needs at least three characters to search.")
+                    stop.pop("lat")
+                    stop.pop("lng")
+                    unresolved.append({"row": number, "stop": stop})
+                else:
+                    stops.append(stop)
+                entries.append({"row": number, "stop": stop})
             except ValidationError as exc:
                 errors.extend(
                     {"row": number, "field": ".".join(map(str, e["loc"])), "message": e["msg"]}
@@ -110,7 +139,7 @@ def import_csv(text: str) -> dict[str, Any]:
                 errors.append({"row": number, "field": "id/name", "message": str(exc)})
     except csv.Error as exc:
         errors.append({"row": reader.line_num, "field": "csv", "message": f"Malformed CSV: {exc}"})
-    if len(stops) > 10 or (not stops and not errors):
+    if len(entries) > 10 or (not entries and not errors):
         errors.append(
             {
                 "row": 0,
@@ -118,4 +147,9 @@ def import_csv(text: str) -> dict[str, Any]:
                 "message": "Import 1–10 stops (normal planning needs at least 2).",
             }
         )
-    return {"stops": stops if not errors else [], "errors": errors}
+    return {
+        "stops": stops if not errors else [],
+        "errors": errors,
+        "unresolved": unresolved if not errors else [],
+        "entries": entries if not errors else [],
+    }

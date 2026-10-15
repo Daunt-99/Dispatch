@@ -28,7 +28,7 @@ Open [the planner](http://127.0.0.1:8000/app). `/` is the landing page; `/planne
 
 - Search for locations or drag map pins. Reorder deliveries to compare costs instantly from the same directed road matrix.
 - Add vehicles, capacity, demand, optional same-day delivery windows, or reoptimize remaining stops from your current position.
-- Import validated CSV stops and save/load JSON plans. Files exclude API keys and solved results.
+- Import CSV coordinates or review address-only matches, including delivery notes and per-stop service time. Save/load JSON plans and keep named plans and customers in this browser. Files exclude API keys and solved results.
 - Open Google/Apple Maps links, export CSV/GPX, or print driver sheets with locally generated route QR codes. Exports and printing load on demand.
 
 **No straight-line fallback or live traffic.** Optimality requires a proof; feasible results without one are labeled unproven. Infeasibility returns 422, unknown feasibility after a search limit 503, and road-provider failures 502. A recorded sample is never substituted for a changed/custom plan. Navigation apps recalculate routes and do not enforce windows. [Full method and limits](docs/DETAILS.md).

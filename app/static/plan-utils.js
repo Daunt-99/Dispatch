@@ -12,7 +12,7 @@
   function restoreLocal(saved,sample){
     const clock=/^([01]\d|2[0-3]):[0-5]\d$/;
     const validWindow=w=>!w||(clock.test(w.opens)&&clock.test(w.closes)&&w.opens<=w.closes);
-    const valid=p=>p&&typeof p.id==='string'&&p.id.length>0&&p.id.length<=80&&typeof p.name==='string'&&p.name.trim()&&p.name.length<=120&&validWindow(p.time_window)&&Number.isFinite(p.lat)&&Math.abs(p.lat)<=90&&Number.isFinite(p.lng)&&Math.abs(p.lng)<=180&&(p.demand===undefined||(Number.isInteger(p.demand)&&p.demand>=0&&p.demand<=1000000));
+    const valid=p=>p&&typeof p.id==='string'&&p.id.length>0&&p.id.length<=80&&typeof p.name==='string'&&p.name.trim()&&p.name.length<=120&&(p.delivery_notes===undefined||(typeof p.delivery_notes==='string'&&p.delivery_notes.length<=1000))&&(p.service_minutes==null||(Number.isInteger(p.service_minutes)&&p.service_minutes>=0&&p.service_minutes<=60))&&validWindow(p.time_window)&&Number.isFinite(p.lat)&&Math.abs(p.lat)<=90&&Number.isFinite(p.lng)&&Math.abs(p.lng)<=180&&(p.demand===undefined||(Number.isInteger(p.demand)&&p.demand>=0&&p.demand<=1000000));
     if(!saved||!valid(saved.depot)||!Array.isArray(saved.stops)||saved.stops.length>10||!(saved.stops.length>=2||(saved.stops.length===1&&saved.currentMode&&valid(saved.currentPosition)))||!saved.stops.every(valid)||new Set([saved.depot.id,...saved.stops.map(p=>p.id)]).size!==saved.stops.length+1||typeof saved.returnToDepot!=='boolean'||!Number.isInteger(saved.serviceMinutes)||saved.serviceMinutes<0||saved.serviceMinutes>60||!clock.test(saved.startTime))return null;
     const state={...sample,...saved};
     state.currentPosition=valid(saved.currentPosition)&&![saved.depot,...saved.stops].some(p=>p.id===saved.currentPosition.id)?saved.currentPosition:null;

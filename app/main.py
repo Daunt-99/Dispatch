@@ -171,6 +171,13 @@ def valid_snap(snap):
     )
 
 
+def service_times(payload, points):
+    return [
+        60 * (p.service_minutes if p.service_minutes is not None else payload.service_minutes)
+        for p in points
+    ]
+
+
 def coordinates(locations):
     return ";".join(f"{p.lng:.6f},{p.lat:.6f}" for p in locations)
 
@@ -299,7 +306,7 @@ async def optimize(payload: OptimizeRequest, include_exports: bool = True):
                 durations,
                 payload.return_to_depot,
                 windows,
-                payload.service_minutes * 60,
+                service_times(payload, points),
                 end_index,
                 bool(payload.current_position),
             )
@@ -324,7 +331,7 @@ async def optimize(payload: OptimizeRequest, include_exports: bool = True):
         drive = sum(durations[a][b] for a, b in zip(order, order[1:]))
         legs = []
         schedule = schedule_route(
-            order, durations, windows, payload.service_minutes * 60, end_index
+            order, durations, windows, service_times(payload, points), end_index
         )
         for scheduled in schedule["legs"]:
             a, b = scheduled["from_index"], scheduled["to_index"]
@@ -339,7 +346,7 @@ async def optimize(payload: OptimizeRequest, include_exports: bool = True):
                 }
             )
         baseline_schedule = schedule_route(
-            original, durations, windows, payload.service_minutes * 60, end_index
+            original, durations, windows, service_times(payload, points), end_index
         )
         savings = baseline - drive if result["baseline_feasible"] else None
         response = {
@@ -398,7 +405,7 @@ async def optimize_fleet(
             [v.capacity for v in payload.vehicles],
             [p.demand for p in points],
             windows,
-            payload.service_minutes * 60,
+            service_times(payload, points),
             payload.return_to_depot,
             end_index,
         )
@@ -430,7 +437,7 @@ async def optimize_fleet(
     ):
         order = solved["order"]
         schedule = schedule_route(
-            order, durations, windows, payload.service_minutes * 60, end_index
+            order, durations, windows, service_times(payload, points), end_index
         )
         legs = [
             {
@@ -449,7 +456,7 @@ async def optimize_fleet(
         )
         baseline = sum(durations[a][b] for a, b in zip(original, original[1:]))
         baseline_schedule = schedule_route(
-            original, durations, windows, payload.service_minutes * 60, end_index
+            original, durations, windows, service_times(payload, points), end_index
         )
         route = {
             **solved,

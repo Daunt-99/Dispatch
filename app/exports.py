@@ -64,6 +64,7 @@ def route_exports(points, result, start_time, service_minutes, source_note=None)
                 ),
             }
         )
+    has_notes = any(p.delivery_notes for p in ordered)
     output = io.StringIO(newline="")
     writer = csv.writer(output)
 
@@ -85,6 +86,7 @@ def route_exports(points, result, start_time, service_minutes, source_note=None)
             "Window opens",
             "Window closes",
         ]
+        + (["Delivery notes"] if has_notes else [])
         + (["Source"] if source_note else [])
     )
     safe = lambda value: (
@@ -108,6 +110,7 @@ def route_exports(points, result, start_time, service_minutes, source_note=None)
             "",
             "",
         ]
+        + ([safe(first.delivery_notes)] if has_notes else [])
     )
     for i, leg in enumerate(result["legs"], 1):
         p = by_id[leg["to_id"]]
@@ -123,10 +126,13 @@ def route_exports(points, result, start_time, service_minutes, source_note=None)
                 round(leg["waiting_seconds"] / 60, 3),
                 round(leg["duration_seconds"] / 60, 3),
                 round(leg["distance_meters"] / 1000, 3),
-                0 if leg["is_return"] else service_minutes,
+                0
+                if leg["is_return"]
+                else (p.service_minutes if p.service_minutes is not None else service_minutes),
                 window.opens if window else "",
                 window.closes if window else "",
             ]
+            + ([safe(p.delivery_notes)] if has_notes else [])
         )
     ns = "http://www.topografix.com/GPX/1/1"
     ET.register_namespace("", ns)

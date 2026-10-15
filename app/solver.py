@@ -13,6 +13,10 @@ class SolverTimeout(ValueError):
     pass
 
 
+def service_at(service_seconds, index):
+    return service_seconds[index] if isinstance(service_seconds, list) else service_seconds
+
+
 def schedule_route(order, durations, windows=None, service_seconds=0, end_index=0):
     """Earliest service-start schedule, using the solver's integer milliseconds."""
     windows = windows or [None] * len(durations)
@@ -28,7 +32,7 @@ def schedule_route(order, durations, windows=None, service_seconds=0, end_index=
             elapsed = max(elapsed, window[0] * 1000)
             feasible = feasible and elapsed <= window[1] * 1000
         start = elapsed
-        service = 0 if is_return else service_seconds * 1000
+        service = 0 if is_return else service_at(service_seconds, b) * 1000
         elapsed += service
         legs.append(
             {
@@ -39,6 +43,7 @@ def schedule_route(order, durations, windows=None, service_seconds=0, end_index=
                 "waiting_seconds": (start - arrival) / 1000,
                 "departure_seconds": elapsed / 1000,
                 "is_return": is_return,
+                "service_seconds": service / 1000,
             }
         )
     return {"legs": legs, "total_seconds": elapsed / 1000, "feasible": feasible}
@@ -61,7 +66,11 @@ def solve_route(
     windows = windows or [None] * n
     if len(windows) != n or any(w and (len(w) != 2 or w[0] > w[1]) for w in windows):
         raise ValueError("Each time window needs an opening time no later than its closing time.")
-    if service_seconds < 0 or not 0 <= end_index < n or (end_index and not return_to_depot):
+    if (
+        any(service_at(service_seconds, i) < 0 for i in range(n))
+        or not 0 <= end_index < n
+        or (end_index and not return_to_depot)
+    ):
         raise ValueError("Invalid service time or route endpoint.")
     costs = [[round(v * 1000) for v in row] for row in durations]
     model = cp_model.CpModel()
@@ -77,7 +86,10 @@ def solve_route(
         sum((0 if j == 0 and virtual_return else costs[i][j]) * var for (i, j), var in arcs.items())
     )
     if any(windows):
-        horizon = sum(max(row) for row in costs) + n * service_seconds * 1000
+        horizon = (
+            sum(max(row) for row in costs)
+            + sum(service_at(service_seconds, i) for i in range(n)) * 1000
+        )
         horizon += max([0] + [max(0, w[0]) * 1000 for w in windows if w])
         starts = [model.new_int_var(0, max(1, horizon), f"start_{i}") for i in range(n)]
         model.add(starts[0] == 0)
@@ -87,7 +99,7 @@ def solve_route(
                 model.add(starts[i] <= window[1] * 1000)
         for (i, j), var in arcs.items():
             if j != 0:
-                service = 0 if i == 0 or i == end_index else service_seconds * 1000
+                service = 0 if i == 0 or i == end_index else service_at(service_seconds, i) * 1000
                 model.add(starts[j] >= starts[i] + service + costs[i][j]).only_enforce_if(var)
     deliveries = [i for i in range(1, n) if i != end_index]
     baseline = [0, *deliveries] + ([end_index] if return_to_depot else [])

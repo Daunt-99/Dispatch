@@ -29,6 +29,8 @@ class Location(BaseModel):
     lat: float = Field(ge=-90, le=90)
     lng: float = Field(ge=-180, le=180)
     address: str = Field(default="", max_length=300)
+    delivery_notes: str = Field(default="", max_length=1000)
+    service_minutes: int | None = Field(default=None, ge=0, le=60, strict=True)
     time_window: TimeWindow | None = None
     demand: int = Field(default=1, ge=0, le=1_000_000, strict=True)
 

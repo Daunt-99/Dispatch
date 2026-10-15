@@ -26,6 +26,7 @@ jobs:
           path: |
             htmlcov/
             coverage.xml
+      - run: node --test tests/*.test.cjs
       - run: node --check app/static/app.js
       - run: node --check app/static/route-utils.js
       - run: node --check app/static/plan-utils.js

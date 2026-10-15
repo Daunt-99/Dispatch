@@ -29,7 +29,7 @@
           const opens=seconds(stop.time_window.opens)-seconds(state.startTime),closes=seconds(stop.time_window.closes)-seconds(state.startTime);
           const wait=Math.max(0,opens-elapsed);elapsed+=wait;waiting+=wait;feasible=feasible&&elapsed<=closes;
         }
-        elapsed+=state.serviceMinutes*60;
+        elapsed+=(stop.service_minutes??state.serviceMinutes)*60;
       }
     }
     return {drive_seconds:drive,total_seconds:elapsed,waiting_seconds:waiting,feasible,

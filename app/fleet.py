@@ -6,7 +6,7 @@ from typing import Any
 
 from ortools.constraint_solver import pywrapcp, routing_enums_pb2
 
-from .solver import InfeasibleRoute, SolverTimeout, schedule_route
+from .solver import InfeasibleRoute, SolverTimeout, schedule_route, service_at
 
 COLORS = ["#e65836", "#2479b5", "#258354", "#9254ac"]
 
@@ -16,7 +16,7 @@ def solve_fleet(
     capacities: list[int | None],
     demands: list[int],
     windows: list[tuple[int, int] | None],
-    service_seconds: int = 0,
+    service_seconds: Any = 0,
     return_to_depot: bool = True,
     end_index: int = 0,
     time_limit_seconds: int = 3,
@@ -69,13 +69,13 @@ def solve_fleet(
     horizon = max(
         1,
         sum(max(row) for row in costs)
-        + n * service_seconds * 1000
+        + sum(service_at(service_seconds, i) for i in range(n)) * 1000
         + max([0] + [max(0, w[0]) * 1000 for w in windows if w]),
     )
 
     def transit(a: int, b: int) -> int:
         i = manager.IndexToNode(a)
-        return drive(a, b) + (service_seconds * 1000 if i in deliveries else 0)
+        return drive(a, b) + (service_at(service_seconds, i) * 1000 if i in deliveries else 0)
 
     routing.AddDimension(routing.RegisterTransitCallback(transit), horizon, horizon, True, "Time")
     time_dimension = routing.GetDimensionOrDie("Time")
