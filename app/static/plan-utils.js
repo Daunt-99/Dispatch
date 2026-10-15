@@ -23,8 +23,14 @@
     state.completedStopIds=Array.isArray(saved.completedStopIds)?[...new Set(saved.completedStopIds)].filter(id=>saved.stops.some(p=>p.id===id)):[];
     return state;
   }
+  function vehicleDraft(vehicle,fields){
+    const name=fields.name.trim(),capacity=fields.capacity===''?null:Number(fields.capacity);
+    if(!name||name.length>80||capacity!==null&&(!Number.isInteger(capacity)||capacity<0||capacity>1000000))throw Error('Each vehicle needs a name and a whole-unit capacity (or blank).');
+    const draft={...vehicle,name,capacity};delete draft.driver_break;
+    if(fields.breakEnabled){const minutes=Number(fields.minutes),clock=/^([01]\d|2[0-3]):[0-5]\d$/;if(!clock.test(fields.opens)||!clock.test(fields.closes)||!Number.isInteger(minutes)||minutes<1||minutes>120)throw Error('Breaks need valid times and 1–120 whole minutes.');const seconds=t=>Number(t.slice(0,2))*3600+Number(t.slice(3))*60;if(seconds(fields.closes)-seconds(fields.opens)<minutes*60)throw Error('The whole break must fit inside its opening/closing window.');draft.driver_break={opens:fields.opens,closes:fields.closes,duration_minutes:minutes};}return draft;
+  }
   function errorMessage(data){const detail=data.detail;if(typeof detail==='string')return detail;
     if(detail?.rows)return [detail.message,...detail.rows.map(e=>`Row ${e.row} · ${e.field}: ${e.message}`)].join('\n');
     if(Array.isArray(detail))return detail.map(e=>`${e.loc.join('.')}: ${e.msg}`).join('\n');return 'Request failed. Please try again.';}
-  const api={payload,file,restore,restoreLocal,errorMessage};if(typeof module==='object'&&module.exports)module.exports=api;else root.DispatchPlans=api;
+  const api={payload,file,restore,restoreLocal,vehicleDraft,errorMessage};if(typeof module==='object'&&module.exports)module.exports=api;else root.DispatchPlans=api;
 })(typeof globalThis==='object'?globalThis:this);

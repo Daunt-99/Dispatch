@@ -22,6 +22,7 @@ Optimize, open **Driver mode**, and choose **Start this route**. Select the driv
 - **Failed delivery** records a visit and keeps the stop available for retry.
 - **Skip for now** skips it without assuming the driver went there.
 - **Retry** returns a failed/skipped stop to pending. **All stops / undo status** lets you correct an action in the current route.
+- **Mark planned break taken** records the driver’s confirmation and excludes that break from future reoptimization of this run. It is a user-entered record, not automatic compliance verification.
 - **Reoptimize from last visited stop** requires a connection and an actual visited stop. Delivered IDs are excluded; failed/skipped deliveries remain mandatory. The departure clock becomes now. Existing windows or mandatory breaks may have expired, producing explicit 422 or unknown-feasibility 503 errors. Review settings before retrying.
 
 For a fleet, the selected vehicle's start becomes its last visited stop, with other starts left as saved. Remaining stops can be reassigned across the fleet; this is a new plan, not live dispatch tracking or independent GPS telemetry for all drivers. Configure accurate starts when other vehicles have moved. On successful reoptimization, driver progress and the original run ID are retained with the new remaining routes. Earlier completed stops remain in the run's completion count; the itinerary shows the current route.
