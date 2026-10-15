@@ -33,9 +33,9 @@ For a fleet, the selected vehicle's start becomes its last visited stop, with ot
 
 While connected, open Driver mode and choose **Keep driver mode available offline**. After the app confirms readiness, bookmark `/app?driver=1`. You can also add the app to the phone's home screen where supported. Start/save a run before disconnecting.
 
-The service worker stores the public app shell and its versioned local assets. The active run and progress are stored separately in this browser. With no connection, reopen the bookmark to read the itinerary/notes and record outcomes. Browser storage persistence is not guaranteed. Run backups provide recovery. Offline setup needs HTTPS (localhost is allowed for development).
+The service worker stores the public app shell and its versioned local assets, including the clearly labeled public Chicago sample already embedded in that shell. The active run and progress are stored separately in this browser. With no connection, reopen the bookmark to read the itinerary/notes and record outcomes. Browser storage persistence is not guaranteed. Run backups provide recovery. Offline setup needs HTTPS (localhost is allowed for development).
 
-API responses, API keys, OSRM/Photon responses and map tiles are never added to the service worker cache. No offline optimization, new address lookup, offline map download or guaranteed offline Google Maps navigation is promised. Failed live requests retain explicit errors; the recorded Chicago demo stays labeled cached. An origin/server outage can trigger the saved shell even if the browser still reports internet connectivity.
+Live API responses, API keys, live OSRM/Photon responses and map tiles are never added to the service worker cache. The bundled public Chicago recording is the explicit exception already included in the app shell; it remains labeled cached. No offline optimization, new address lookup, offline map download or guaranteed offline Google Maps navigation is promised. Failed live requests retain explicit errors; the recorded Chicago demo stays labeled cached. An origin/server outage can trigger the saved shell even if the browser still reports internet connectivity.
 
 ## Fleet settings and limits
 
