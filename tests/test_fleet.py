@@ -145,7 +145,7 @@ def test_vehicle_validation(client, vehicles):
 
 
 def test_fleet_api_unknown_is_503(client, monkeypatch):
-    def unknown(*args):
+    def unknown(*args, **kwargs):
         raise SolverTimeout("Feasibility is unknown")
 
     monkeypatch.setattr("app.main.solve_fleet", unknown)

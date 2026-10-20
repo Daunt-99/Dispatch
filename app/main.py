@@ -417,6 +417,12 @@ def advanced_request(payload):
 async def optimize_fleet(
     payload, points, durations, distances, windows, end_index, snaps, include_exports=True
 ):
+    vehicle_indices = {v.id: i for i, v in enumerate(payload.vehicles)}
+    locks = {
+        i: vehicle_indices[p.locked_vehicle_id]
+        for i, p in enumerate(points)
+        if p.locked_vehicle_id is not None
+    }
     try:
         if advanced_request(payload):
             indices = {p.id: i for i, p in enumerate(points)}
@@ -443,6 +449,7 @@ async def optimize_fleet(
                     for v in payload.vehicles
                 ],
                 payload.objective,
+                locked_vehicles=locks,
             )
         else:
             solution = await run_in_threadpool(
@@ -454,6 +461,7 @@ async def optimize_fleet(
                 service_times(payload, points),
                 payload.return_to_depot,
                 end_index,
+                locked_vehicles=locks,
             )
     except SolverTimeout as exc:
         raise HTTPException(503, str(exc))

@@ -4,6 +4,7 @@ from time import monotonic
 
 from ortools.constraint_solver import pywrapcp, routing_enums_pb2
 
+from .fleet import validate_locks
 from .solver import InfeasibleRoute, SolverTimeout
 
 HORIZON = 48 * 3600 * 1000
@@ -61,6 +62,7 @@ def solve_advanced(
     breaks=None,
     objective="total_driving",
     time_limit_seconds=3,
+    locked_vehicles=None,
 ):
     n, count = len(durations), len(capacities)
     if (
@@ -70,6 +72,7 @@ def solve_advanced(
         raise ValueError("Invalid objective or vehicle starts.")
     total = sum(demands[i] for i in deliveries)
     bounds = [total if c is None else c for c in capacities]
+    locks = validate_locks(locked_vehicles, deliveries, count, demands, bounds)
     if total > sum(bounds) or any(demands[i] > max(bounds) for i in deliveries):
         raise InfeasibleRoute("No feasible fleet assignment: demand exceeds capacity.")
     breaks = breaks or [None] * count
@@ -79,6 +82,8 @@ def solve_advanced(
     ends = [end_index] * count if return_to_depot else [n] * count
     manager = pywrapcp.RoutingIndexManager(n if return_to_depot else n + 1, count, starts, ends)
     routing = pywrapcp.RoutingModel(manager)
+    for i, vehicle in locks.items():
+        routing.VehicleVar(manager.NodeToIndex(i)).SetValue(vehicle)
     # Unused common depot/start nodes must never become mandatory delivery visits.
     endpoints = set(starts + ends)
     for i in range(n):
@@ -260,8 +265,15 @@ def solve_advanced(
             }
         )
     visited = [i for r in routes for i in r["order"][1:] if i in deliveries]
-    if sorted(visited) != sorted(deliveries) or any(
-        r["capacity"] is not None and r["load"] > r["capacity"] for r in routes
+    if (
+        any(
+            locks.get(i, r["vehicle_index"]) != r["vehicle_index"]
+            for r in routes
+            for i in r["order"][1:]
+            if i in deliveries
+        )
+        or sorted(visited) != sorted(deliveries)
+        or any(r["capacity"] is not None and r["load"] > r["capacity"] for r in routes)
     ):
         raise SolverTimeout("Returned assignments could not be verified; no route was published.")
     return {

@@ -73,3 +73,15 @@ test('25-stop plans restore locally and survive JSON, but 26 are rejected',()=>{
   assert.equal(Plans.restore(Plans.file(p)).stops.length,25);
   assert.equal(Plans.restoreLocal({...p,stops:[...p.stops,{id:'extra',name:'Extra',lat:41,lng:-87}]},p),null);
 });
+
+test('vehicle locks survive files and local reload; removing a referenced vehicle is explicit',()=>{
+  const p={depot:{id:'d',name:'Depot',lat:41,lng:-87},stops:[{id:'a',name:'A',lat:41,lng:-87,locked_vehicle_id:'blue'},{id:'b',name:'B',lat:41,lng:-87}],vehicles:[{id:'red',name:'Red',capacity:null},{id:'blue',name:'Blue',capacity:null}],returnToDepot:true,serviceMinutes:3,startTime:'09:00',completedStopIds:[]};
+  assert.equal(Plans.restore(Plans.file(p)).stops[0].locked_vehicle_id,'blue');
+  assert.equal(Plans.restoreLocal(p,p).stops[0].locked_vehicle_id,'blue');
+  assert.throws(()=>Plans.resizeFleet(p,1),/Unlock or reassign A/);
+  assert.equal(Plans.resizeFleet(p,3).length,3);
+  assert.equal(Plans.restoreLocal({...p,stops:[{...p.stops[0],locked_vehicle_id:'missing'},p.stops[1]]},p),null);
+  const locked=Plans.lockAssignments(p.stops,{vehicle_routes:[{vehicle_id:'red',remaining_stop_ids:['a']},{vehicle_id:'blue',remaining_stop_ids:['b']}]});
+  assert.deepEqual(locked.map(s=>s.locked_vehicle_id),['red','blue']);assert.equal(p.stops[0].locked_vehicle_id,'blue');
+  assert.throws(()=>Plans.lockAssignments(p.stops,null),/Optimize first/);
+});

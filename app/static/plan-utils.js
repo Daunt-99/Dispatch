@@ -20,9 +20,23 @@
     state.vehicles=Array.isArray(saved.vehicles)&&saved.vehicles.length>=1&&saved.vehicles.length<=4&&new Set(saved.vehicles.map(v=>v.id)).size===saved.vehicles.length&&saved.vehicles.every(v=>typeof v.id==='string'&&v.id.length>0&&typeof v.name==='string'&&v.name.trim()&&v.name.length<=80&&(v.capacity===null||(Number.isInteger(v.capacity)&&v.capacity>=0&&v.capacity<=1000000)))?saved.vehicles:structuredClone(sample.vehicles);
     if(!['total_driving','earliest_finish','balanced_workload'].includes(state.objective||'total_driving')||state.vehicles.some(v=>(v.start_location&&(!valid(v.start_location)||v.start_location.time_window))||(v.driver_break&&(!validWindow(v.driver_break)||!Number.isInteger(v.driver_break.duration_minutes)||v.driver_break.duration_minutes<1||v.driver_break.duration_minutes>120))))return null;
     const ids=[state.depot.id,...state.stops.map(p=>p.id),...state.vehicles.map(v=>v.start_location?.id).filter(Boolean),...(saved.currentMode&&state.currentPosition?[state.currentPosition.id]:[])];if(new Set(ids).size!==ids.length)return null;
+    const vehicleIds=new Set(state.vehicles.map(v=>v.id));
+    if(state.stops.some(p=>p.locked_vehicle_id!=null&&(!vehicleIds.has(p.locked_vehicle_id)))||[state.depot,state.currentPosition,...state.vehicles.map(v=>v.start_location)].some(p=>p?.locked_vehicle_id!=null))return null;
     state.currentMode=!!saved.currentMode;
     state.completedStopIds=Array.isArray(saved.completedStopIds)?[...new Set(saved.completedStopIds)].filter(id=>saved.stops.some(p=>p.id===id)):[];
     return state;
+  }
+  function resizeFleet(state,count){
+    if(!Number.isInteger(count)||count<1||count>4)throw Error('Choose 1–4 vehicles.');
+    const next=Array.from({length:count},(_,i)=>vehicles(state)[i]||{id:`v${i+1}`,name:`Vehicle ${i+1}`,capacity:null});
+    const blocked=state.stops.filter(p=>p.locked_vehicle_id!=null&&!next.some(v=>v.id===p.locked_vehicle_id));
+    if(blocked.length)throw Error(`Unlock or reassign ${blocked.map(p=>p.name).join(', ')} before removing their vehicle.`);
+    return next;
+  }
+  function lockAssignments(stops,result){
+    if(!result?.vehicle_routes?.length)throw Error('Optimize first to lock the current assignments.');
+    const owners=new Map(result.vehicle_routes.flatMap(r=>r.remaining_stop_ids.map(id=>[id,r.vehicle_id])));
+    return stops.map(p=>owners.has(p.id)?{...p,locked_vehicle_id:owners.get(p.id)}:{...p});
   }
   function vehicleDraft(vehicle,fields){
     const name=fields.name.trim(),capacity=fields.capacity===''?null:Number(fields.capacity);
@@ -33,5 +47,5 @@
   function errorMessage(data){const detail=data.detail;if(typeof detail==='string')return detail;
     if(detail?.rows)return [detail.message,...detail.rows.map(e=>`Row ${e.row} · ${e.field}: ${e.message}`)].join('\n');
     if(Array.isArray(detail))return detail.map(e=>`${e.loc.join('.')}: ${e.msg}`).join('\n');return 'Request failed. Please try again.';}
-  const api={MAX_STOPS,payload,file,restore,restoreLocal,vehicleDraft,errorMessage};if(typeof module==='object'&&module.exports)module.exports=api;else root.DispatchPlans=api;
+  const api={MAX_STOPS,resizeFleet,lockAssignments,payload,file,restore,restoreLocal,vehicleDraft,errorMessage};if(typeof module==='object'&&module.exports)module.exports=api;else root.DispatchPlans=api;
 })(typeof globalThis==='object'?globalThis:this);

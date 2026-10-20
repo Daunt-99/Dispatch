@@ -35,6 +35,9 @@ class Location(BaseModel):
     address: str = Field(default="", max_length=300)
     delivery_notes: str = Field(default="", max_length=1000)
     service_minutes: int | None = Field(default=None, ge=0, le=60, strict=True)
+    locked_vehicle_id: str | None = Field(
+        default=None, min_length=1, max_length=80, exclude_if=lambda value: value is None
+    )
     time_window: TimeWindow | None = None
     demand: int = Field(default=1, ge=0, le=1_000_000, strict=True)
 
@@ -100,6 +103,16 @@ class OptimizeRequest(BaseModel):
             raise ValueError(
                 "Plan 2–25 stops, or set a current position to reoptimize remaining deliveries."
             )
+        vehicle_ids = {v.id for v in self.vehicles}
+        for stop in self.stops:
+            if stop.locked_vehicle_id is not None and stop.locked_vehicle_id not in vehicle_ids:
+                raise ValueError(
+                    f'{stop.name} is locked to unknown vehicle "{stop.locked_vehicle_id}". '
+                    "Choose an existing vehicle or explicitly unlock this stop."
+                )
+        endpoints = [self.depot, self.current_position] + [v.start_location for v in self.vehicles]
+        if any(p and p.locked_vehicle_id is not None for p in endpoints):
+            raise ValueError("Vehicle assignment locks apply to delivery stops only.")
         completed = set(self.completed_stop_ids)
         if len(completed) != len(self.completed_stop_ids) or not completed.issubset(
             {s.id for s in self.stops}

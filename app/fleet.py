@@ -11,6 +11,23 @@ from .solver import InfeasibleRoute, SolverTimeout, schedule_route, service_at
 COLORS = ["#e65836", "#2479b5", "#258354", "#9254ac"]
 
 
+def validate_locks(locked_vehicles, deliveries, count, demands, bounds):
+    locks = locked_vehicles or {}
+    if any(
+        i not in deliveries or not isinstance(v, int) or isinstance(v, bool) or not 0 <= v < count
+        for i, v in locks.items()
+    ):
+        raise ValueError("Assignment locks must reference delivery indices and existing vehicles.")
+    if any(
+        sum(demands[i] for i, owner in locks.items() if owner == v) > bounds[v]
+        for v in range(count)
+    ):
+        raise InfeasibleRoute(
+            "Locked delivery demand exceeds the assigned vehicle capacity. Explicitly unlock stops or increase its capacity."
+        )
+    return locks
+
+
 def solve_fleet(
     durations: list[list[float]],
     capacities: list[int | None],
@@ -20,6 +37,7 @@ def solve_fleet(
     return_to_depot: bool = True,
     end_index: int = 0,
     time_limit_seconds: int = 3,
+    locked_vehicles: dict[int, int] | None = None,
 ) -> dict[str, Any]:
     n, count = len(durations), len(capacities)
     if (
@@ -36,6 +54,7 @@ def solve_fleet(
     deliveries = [i for i in range(1, n) if i != end_index]
     total_demand = sum(demands[i] for i in deliveries)
     bounds = [total_demand if c is None else c for c in capacities]
+    locks = validate_locks(locked_vehicles, deliveries, count, demands, bounds)
     if total_demand > sum(bounds) or any(demands[i] > max(bounds) for i in deliveries):
         raise InfeasibleRoute(
             "No feasible fleet assignment: delivery demand exceeds available vehicle capacity."
@@ -49,6 +68,8 @@ def solve_fleet(
         n if return_to_depot else n + 1, count, [0] * count, [end] * count
     )
     routing = pywrapcp.RoutingModel(manager)
+    for i, vehicle in locks.items():
+        routing.VehicleVar(manager.NodeToIndex(i)).SetValue(vehicle)
     costs = [[round(v * 1000) for v in row] for row in durations]
 
     def drive(a: int, b: int) -> int:
@@ -108,7 +129,7 @@ def solve_fleet(
         raise SolverTimeout(
             "No feasible fleet route was found within the search limit. Feasibility is unknown; relax constraints or try again."
         )
-    routes = []
+    routes: list[dict[str, Any]] = []
     for vehicle in range(count):
         index, order = routing.Start(vehicle), [0]
         while not routing.IsEnd(index):
@@ -133,6 +154,16 @@ def solve_fleet(
                 "stop_count": len(stops),
                 "drive_seconds": sum(durations[a][b] for a, b in zip(order, order[1:])),
             }
+        )
+    visited = [i for route in routes for i in route["order"][1:] if i in deliveries]
+    if sorted(visited) != sorted(deliveries) or any(
+        locks.get(i, route["vehicle_index"]) != route["vehicle_index"]
+        for route in routes
+        for i in route["order"][1:]
+        if i in deliveries
+    ):
+        raise SolverTimeout(
+            "Returned vehicle assignments could not be verified; no route was published."
         )
     return {
         "routes": routes,

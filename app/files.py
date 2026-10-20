@@ -34,6 +34,7 @@ def import_csv(text: str) -> dict[str, Any]:
         "closes",
         "delivery_notes",
         "service_minutes",
+        "locked_vehicle_id",
     }
     try:
         headers = reader.fieldnames or []
@@ -56,7 +57,7 @@ def import_csv(text: str) -> dict[str, Any]:
                 {
                     "row": 1,
                     "field": "headers",
-                    "message": "Use name (or customer) and address or both lat,lng. Optional id,demand,opens,closes,delivery_notes,service_minutes. Headers must be unique.",
+                    "message": "Use name (or customer) and address or both lat,lng. Optional id,demand,opens,closes,delivery_notes,service_minutes,locked_vehicle_id. Headers must be unique.",
                 }
             ],
         }
@@ -91,6 +92,7 @@ def import_csv(text: str) -> dict[str, Any]:
                 "lat": 0 if needs_search else row.get("lat", ""),
                 "lng": 0 if needs_search else row.get("lng", ""),
                 "address": row.get("address", ""),
+                "locked_vehicle_id": row.get("locked_vehicle_id") or None,
                 "delivery_notes": row.get("delivery_notes", ""),
             }
             try:

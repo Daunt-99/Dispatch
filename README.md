@@ -27,7 +27,7 @@ Open [the planner](http://127.0.0.1:8000/app). `/` is the landing page; `/planne
 ## Plan and drive
 
 - Search for locations or drag map pins. Reorder deliveries to compare costs instantly from the same directed road matrix.
-- Add vehicles with separate starts, capacities, delivery windows, per-stop service, and mandatory breaks. Choose least driving, earliest fleet finish, or balanced workload.
+- Add vehicles with separate starts, capacities, delivery windows, per-stop service, mandatory breaks and vehicle assignment locks. Choose least driving, earliest fleet finish, or balanced workload.
 - Import CSV coordinates or review address-only matches, including delivery notes and per-stop service time. Save/load JSON plans and keep named plans and customers in this browser. Files exclude API keys and solved results.
 - Use phone-friendly Driver mode for notes, navigation, delivery/failure/skip progress and retries. Prepare offline access to a saved run; reconnect for new road estimates.
 - Open Google/Apple Maps links, export CSV/GPX, or print driver sheets with route QR codes. Archive runs and back up plans/progress as files.
