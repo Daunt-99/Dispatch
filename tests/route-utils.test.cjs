@@ -66,3 +66,10 @@ test('local restoration keeps imported custom service, fleet capacities, and a s
   assert.equal(Plans.restoreLocal({...saved,serviceMinutes:61},sample),null);
   assert.equal(Plans.restoreLocal({...saved,stops:[{...saved.stops[0],lat:NaN}]},sample),null);
 });
+
+test('25-stop plans restore locally and survive JSON, but 26 are rejected',()=>{
+  const p={depot:{id:'d',name:'Depot',lat:41,lng:-87},stops:Array.from({length:25},(_,i)=>({id:'s'+i,name:'Stop '+i,lat:41,lng:-87})),vehicles:[{id:'v1',name:'Van',capacity:null}],returnToDepot:true,serviceMinutes:3,startTime:'09:00',completedStopIds:[]};
+  assert.equal(Plans.MAX_STOPS,25);assert.equal(Plans.restoreLocal(p,p).stops.length,25);
+  assert.equal(Plans.restore(Plans.file(p)).stops.length,25);
+  assert.equal(Plans.restoreLocal({...p,stops:[...p.stops,{id:'extra',name:'Extra',lat:41,lng:-87}]},p),null);
+});

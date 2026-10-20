@@ -1,6 +1,7 @@
 /* Versioned files exclude secrets, cached matrices, and obsolete solved routes. */
 (function(root){
   'use strict';
+  const MAX_STOPS=25;
   const vehicles=state=>state.vehicles||[{id:'v1',name:'Vehicle 1',capacity:null}];
   function payload(state){return {depot:state.depot,stops:state.stops,vehicles:vehicles(state),return_to_depot:state.returnToDepot,
     service_minutes:state.serviceMinutes,start_time:state.startTime,current_position:state.currentMode?state.currentPosition:null,
@@ -13,7 +14,7 @@
     const clock=/^([01]\d|2[0-3]):[0-5]\d$/;
     const validWindow=w=>!w||(clock.test(w.opens)&&clock.test(w.closes)&&w.opens<=w.closes);
     const valid=p=>p&&typeof p.id==='string'&&p.id.length>0&&p.id.length<=80&&typeof p.name==='string'&&p.name.trim()&&p.name.length<=120&&(p.delivery_notes===undefined||(typeof p.delivery_notes==='string'&&p.delivery_notes.length<=1000))&&(p.service_minutes==null||(Number.isInteger(p.service_minutes)&&p.service_minutes>=0&&p.service_minutes<=60))&&validWindow(p.time_window)&&Number.isFinite(p.lat)&&Math.abs(p.lat)<=90&&Number.isFinite(p.lng)&&Math.abs(p.lng)<=180&&(p.demand===undefined||(Number.isInteger(p.demand)&&p.demand>=0&&p.demand<=1000000));
-    if(!saved||!valid(saved.depot)||!Array.isArray(saved.stops)||saved.stops.length>10||!(saved.stops.length>=2||(saved.stops.length===1&&((saved.currentMode&&valid(saved.currentPosition))||saved.vehicles?.some(v=>valid(v.start_location)))))||!saved.stops.every(valid)||new Set([saved.depot.id,...saved.stops.map(p=>p.id)]).size!==saved.stops.length+1||typeof saved.returnToDepot!=='boolean'||!Number.isInteger(saved.serviceMinutes)||saved.serviceMinutes<0||saved.serviceMinutes>60||!clock.test(saved.startTime))return null;
+    if(!saved||!valid(saved.depot)||!Array.isArray(saved.stops)||saved.stops.length>MAX_STOPS||!(saved.stops.length>=2||(saved.stops.length===1&&((saved.currentMode&&valid(saved.currentPosition))||saved.vehicles?.some(v=>valid(v.start_location)))))||!saved.stops.every(valid)||new Set([saved.depot.id,...saved.stops.map(p=>p.id)]).size!==saved.stops.length+1||typeof saved.returnToDepot!=='boolean'||!Number.isInteger(saved.serviceMinutes)||saved.serviceMinutes<0||saved.serviceMinutes>60||!clock.test(saved.startTime))return null;
     const state={...sample,...saved};
     state.currentPosition=valid(saved.currentPosition)&&![saved.depot,...saved.stops].some(p=>p.id===saved.currentPosition.id)?saved.currentPosition:null;
     state.vehicles=Array.isArray(saved.vehicles)&&saved.vehicles.length>=1&&saved.vehicles.length<=4&&new Set(saved.vehicles.map(v=>v.id)).size===saved.vehicles.length&&saved.vehicles.every(v=>typeof v.id==='string'&&v.id.length>0&&typeof v.name==='string'&&v.name.trim()&&v.name.length<=80&&(v.capacity===null||(Number.isInteger(v.capacity)&&v.capacity>=0&&v.capacity<=1000000)))?saved.vehicles:structuredClone(sample.vehicles);
@@ -32,5 +33,5 @@
   function errorMessage(data){const detail=data.detail;if(typeof detail==='string')return detail;
     if(detail?.rows)return [detail.message,...detail.rows.map(e=>`Row ${e.row} · ${e.field}: ${e.message}`)].join('\n');
     if(Array.isArray(detail))return detail.map(e=>`${e.loc.join('.')}: ${e.msg}`).join('\n');return 'Request failed. Please try again.';}
-  const api={payload,file,restore,restoreLocal,vehicleDraft,errorMessage};if(typeof module==='object'&&module.exports)module.exports=api;else root.DispatchPlans=api;
+  const api={MAX_STOPS,payload,file,restore,restoreLocal,vehicleDraft,errorMessage};if(typeof module==='object'&&module.exports)module.exports=api;else root.DispatchPlans=api;
 })(typeof globalThis==='object'?globalThis:this);

@@ -4,6 +4,8 @@ from math import isfinite
 
 from ortools.sat.python import cp_model
 
+from .models import MAX_STOPS
+
 
 class InfeasibleRoute(ValueError):
     pass
@@ -59,8 +61,12 @@ def solve_route(
 ) -> dict:
     n = len(durations)
     minimum = 2 if allow_single_stop else 3
-    if not minimum <= n <= 12 or any(len(row) != n for row in durations):
-        raise ValueError("Provide a square road matrix for a start and up to 10 delivery stops.")
+    if (
+        not minimum <= n
+        or n - 1 - bool(end_index) > MAX_STOPS
+        or any(len(row) != n for row in durations)
+    ):
+        raise ValueError("Provide a square road matrix for a start and up to 25 delivery stops.")
     if any(v is None or not isfinite(v) or v < 0 for row in durations for v in row):
         raise ValueError("Every location must be reachable by road from every other location.")
     windows = windows or [None] * n

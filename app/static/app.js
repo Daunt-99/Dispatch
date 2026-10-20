@@ -64,8 +64,8 @@ function render(){
   $('return-toggle').checked=state.returnToDepot;if(!$('service-time').querySelector(`option[value="${state.serviceMinutes}"]`)){const option=node('option','',`${state.serviceMinutes} minutes`);option.value=String(state.serviceMinutes);$('service-time').append(option);}$('service-time').value=String(state.serviceMinutes);$('start-time').value=state.startTime;
   $('current-toggle').checked=!!state.currentMode;
   $('current-label').textContent=state.currentPosition?`Current position: ${state.currentPosition.lat.toFixed(4)}, ${state.currentPosition.lng.toFixed(4)}${state.currentMode?' · Check delivered stops in the list.':''}`:'No current position set. Use your location or set it on the map.';
-  $('add-btn').disabled=busy||state.stops.length>=10;$('map-add-btn').disabled=busy||state.stops.length>=10;
-  $('add-btn').lastChild.textContent=state.stops.length>=10?' 10-stop limit reached':' Add delivery stop';
+  $('add-btn').disabled=busy||state.stops.length>=DispatchPlans.MAX_STOPS;$('map-add-btn').disabled=busy||state.stops.length>=DispatchPlans.MAX_STOPS;
+  $('add-btn').lastChild.textContent=state.stops.length>=DispatchPlans.MAX_STOPS?' 25-stop limit reached':' Add delivery stop';
   $('stop-list').replaceChildren();
   state.stops.forEach((p,i)=>{
     const li=node('li','stop-row');
@@ -98,7 +98,7 @@ function render(){
 function fit(){map.invalidateSize({pan:false,animate:false});map.fitBounds(L.latLngBounds([state.depot,...state.stops,...state.vehicles.map(v=>v.start_location).filter(Boolean),...(state.currentMode&&state.currentPosition?[state.currentPosition]:[])].map(p=>[p.lat,p.lng])),{padding:[55,60],maxZoom:14,animate:false});}
 function openEditor(id=null,latlng=null,vehicleId=null){
   if(busy)return;editingVehicle=vehicleId;adding=id===null&&!vehicleId;editingId=id;
-  if(adding&&state.stops.length>=10){toast('A route supports up to 10 delivery stops. Remove a stop first.');return;}
+  if(adding&&state.stops.length>=DispatchPlans.MAX_STOPS){toast('A route supports up to 25 delivery stops. Remove a stop first.');return;}
   const vehicleStart=vehicleId?state.vehicles.find(v=>v.id===vehicleId):null;
   const p=vehicleStart?(vehicleStart.start_location||{...state.depot,name:`${vehicleStart.name} start`}):id?pointById(id):{name:`Delivery ${state.stops.length+1}`,lat:latlng?.lat??map.getCenter().lat,lng:latlng?.lng??map.getCenter().lng};
   $('dialog-title').textContent=vehicleStart?'Set vehicle starting location':adding?'Add delivery stop':id===state.depot.id?'Edit starting point':id===state.currentPosition?.id?'Edit current position':'Edit delivery stop';
@@ -241,7 +241,7 @@ async function previewFile(file,kind){
 }
 $('plan-file').onchange=e=>{const file=e.target.files[0];if(file)previewFile(file,'json');e.target.value='';};$('csv-file').onchange=e=>{const file=e.target.files[0];if(file)previewFile(file,'csv');e.target.value='';};
 $('import-dialog').addEventListener('close',()=>{importGeneration++;importController?.abort();pendingPlan=null;});$('close-import').onclick=()=>$('import-dialog').close();$('apply-import').onclick=()=>{if(!pendingPlan||busy)return;state=pendingPlan;pendingPlan=null;$('import-dialog').close();setPlacement(false);dirty('Plan loaded. Optimize to fetch current road estimates.');fit();};
-$('library-btn').onclick=()=>{if(busy)return;DispatchLibrary.open({node,getState:()=>{commitVehicleSettings();return state;},toast,loadPlan:async(file)=>{if(navigator.onLine){const validated=await checkedRequest('/api/plan/validate',file);state=DispatchPlans.restore(validated);}else{const restored=DispatchPlans.restoreLocal(DispatchPlans.restore(file),sample);if(!restored)throw Error('This saved plan is invalid.');state=restored;}dirty('Saved plan loaded as a new copy. Optimize to refresh road estimates.');fit();},addCustomer:customer=>{if(state.stops.length>=10)throw Error('The plan already has ten stops.');state.stops.push({...customer,id:crypto.randomUUID()});dirty('Customer added. Optimize to refresh.');fit();}});};
+$('library-btn').onclick=()=>{if(busy)return;DispatchLibrary.open({node,getState:()=>{commitVehicleSettings();return state;},toast,loadPlan:async(file)=>{if(navigator.onLine){const validated=await checkedRequest('/api/plan/validate',file);state=DispatchPlans.restore(validated);}else{const restored=DispatchPlans.restoreLocal(DispatchPlans.restore(file),sample);if(!restored)throw Error('This saved plan is invalid.');state=restored;}dirty('Saved plan loaded as a new copy. Optimize to refresh road estimates.');fit();},addCustomer:customer=>{if(state.stops.length>=DispatchPlans.MAX_STOPS)throw Error('The plan already has 25 stops.');state.stops.push({...customer,id:crypto.randomUUID()});dirty('Customer added. Optimize to refresh.');fit();}});};
 function openDriver(){DispatchDriver.open({node,toast,getState:()=>state,download:downloadText,snapshot:()=>({plan:DispatchPlans.payload(state),result}),reoptimize:async(run,vehicleId)=>{
   state=DispatchPlans.restore({version:1,plan:run.plan});const done=Object.entries(run.statuses).filter(([,s])=>s.status==='delivered').map(([id])=>id);if(done.length===state.stops.length){toast('All deliveries are complete.');return;}
   state.completedStopIds=done;const position=run.positions[vehicleId];state.currentMode=false;state.currentPosition=null;state.fleetContinuation=true;state.vehicles=state.vehicles.map(v=>{const next=v.id===vehicleId?{...v,start_location:position}:{...v};if(run.completedBreaks?.includes(v.id))delete next.driver_break;return next;});

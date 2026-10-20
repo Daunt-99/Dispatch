@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+MAX_STOPS = 25
+
 
 class TimeWindow(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -59,7 +61,7 @@ class Vehicle(BaseModel):
 class OptimizeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     depot: Location
-    stops: list[Location] = Field(min_length=1, max_length=10)
+    stops: list[Location] = Field(min_length=1, max_length=MAX_STOPS)
     return_to_depot: bool = True
     service_minutes: int = Field(default=3, ge=0, le=60)
     start_time: str = Field(default="09:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -67,7 +69,7 @@ class OptimizeRequest(BaseModel):
     vehicles: list[Vehicle] = Field(
         default_factory=lambda: [Vehicle(id="v1", name="Vehicle 1")], min_length=1, max_length=4
     )
-    completed_stop_ids: list[str] = Field(default_factory=list, max_length=10)
+    completed_stop_ids: list[str] = Field(default_factory=list, max_length=MAX_STOPS)
     objective: Literal["total_driving", "earliest_finish", "balanced_workload"] = "total_driving"
 
     @model_validator(mode="after")
@@ -96,7 +98,7 @@ class OptimizeRequest(BaseModel):
             and (len(self.stops) < 2 or self.completed_stop_ids)
         ):
             raise ValueError(
-                "Plan 2–10 stops, or set a current position to reoptimize remaining deliveries."
+                "Plan 2–25 stops, or set a current position to reoptimize remaining deliveries."
             )
         completed = set(self.completed_stop_ids)
         if len(completed) != len(self.completed_stop_ids) or not completed.issubset(

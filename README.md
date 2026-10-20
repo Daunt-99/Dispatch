@@ -1,6 +1,6 @@
 # Dispatch
 
-Plan up to **10 delivery stops across 1–4 vehicles** with Google OR-Tools, real OSRM road times and draggable Leaflet pins. Search addresses, set windows and capacities, compare entered order, and export routes.
+Plan up to **25 delivery stops across 1–4 vehicles** with Google OR-Tools, real OSRM road times and draggable Leaflet pins. Search addresses, set windows and capacities, compare entered order, and export routes.
 
 <!-- Screenshot / animation slot: this is the actual ten-stop optimized capture. -->
 ![Real optimized ten-stop Chicago route](app/static/demo-poster.png)

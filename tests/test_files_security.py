@@ -45,7 +45,7 @@ def test_csv_duplicates_and_count():
         for e in import_csv("id,name,lat,lng\nx,A,41,-87\nx,B,42,-88")["errors"]
     )
     assert import_csv("name,lat,lng")["errors"]
-    assert import_csv("name,lat,lng\n" + "A,41,-87\n" * 11)["errors"]
+    assert import_csv("name,lat,lng\n" + "A,41,-87\n" * 26)["errors"]
     assert any(
         e["field"] == "rows" for e in import_csv("name,lat,lng\n" + "A,41,-87\n" * 101)["errors"]
     )

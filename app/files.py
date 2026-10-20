@@ -6,7 +6,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from .models import Location, OptimizeRequest
+from .models import MAX_STOPS, Location, OptimizeRequest
 
 
 class CsvImport(BaseModel):
@@ -68,7 +68,7 @@ def import_csv(text: str) -> dict[str, Any]:
                     {
                         "row": number,
                         "field": "rows",
-                        "message": "CSV has more than 100 rows; a plan supports at most 10 stops.",
+                        "message": "CSV has more than 100 rows; a plan supports at most 25 stops.",
                     }
                 )
                 break
@@ -139,12 +139,12 @@ def import_csv(text: str) -> dict[str, Any]:
                 errors.append({"row": number, "field": "id/name", "message": str(exc)})
     except csv.Error as exc:
         errors.append({"row": reader.line_num, "field": "csv", "message": f"Malformed CSV: {exc}"})
-    if len(entries) > 10 or (not entries and not errors):
+    if len(entries) > MAX_STOPS or (not entries and not errors):
         errors.append(
             {
                 "row": 0,
                 "field": "count",
-                "message": "Import 1–10 stops (normal planning needs at least 2).",
+                "message": "Import 1–25 stops (normal planning needs at least 2).",
             }
         )
     return {
