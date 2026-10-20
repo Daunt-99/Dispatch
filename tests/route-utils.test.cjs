@@ -85,3 +85,9 @@ test('vehicle locks survive files and local reload; removing a referenced vehicl
   assert.deepEqual(locked.map(s=>s.locked_vehicle_id),['red','blue']);assert.equal(p.stops[0].locked_vehicle_id,'blue');
   assert.throws(()=>Plans.lockAssignments(p.stops,null),/Optimize first/);
 });
+
+test('lean fleet results compare against the shared matrix without duplicate per-vehicle payloads',()=>{
+  const fleet={...result,drive_seconds:1440,vehicle_routes:[{order:['d','a','d'],remaining_stop_ids:['a'],drive_seconds:720},{order:['d','b','d'],remaining_stop_ids:['b'],drive_seconds:720}]};
+  assert.equal(compare(state,fleet).drive_seconds,1440);assert.equal(compare(state,fleet).saved_seconds,0);
+  assert.throws(()=>compare(state,{...result,matrix:undefined}),/Road matrix is unavailable/);
+});

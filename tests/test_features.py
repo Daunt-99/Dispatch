@@ -108,7 +108,8 @@ def test_infeasible_api_is_explicit(client):
     p["stops"][0]["time_window"] = {"opens": "08:00", "closes": "08:30"}
     response = client.post("/api/optimize", json=p)
     assert response.status_code == 422
-    assert "No feasible route" in response.json()["detail"]
+    assert "No feasible plan" in response.json()["detail"]
+    assert response.json()["issues"][0]["code"] == "window_departure"
     assert "geometry" not in response.json()
 
 

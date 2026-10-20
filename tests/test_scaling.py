@@ -61,7 +61,8 @@ def test_25_stop_plan_file_and_completed_ids_round_trip(client):
     assert len(OptimizeRequest.model_validate(p).stops) == 25
 
 
-def test_25_stop_api_exports_and_road_request_size(client):
+@pytest.mark.parametrize("separate_fleet", [False, True])
+def test_25_stop_api_exports_and_road_request_size(client, separate_fleet):
     calls = []
 
     def roads(request):
@@ -69,7 +70,7 @@ def test_25_stop_api_exports_and_road_request_size(client):
         calls.append(kind)
         n = len(request.url.path.rsplit("/", 1)[-1].split(";"))
         if kind == "table":
-            assert n == 26
+            assert n == (30 if separate_fleet else 26)
             return httpx.Response(
                 200, json=dict(code="Ok", durations=matrix(n), distances=matrix(n))
             )
@@ -89,12 +90,74 @@ def test_25_stop_api_exports_and_road_request_size(client):
         )
 
     app.state.client = httpx.AsyncClient(transport=httpx.MockTransport(roads))
-    response = client.post("/api/optimize", json=plan())
+    p = plan()
+    if separate_fleet:
+        p["vehicles"] = [
+            dict(
+                id=f"v{i}",
+                name=f"Van {i}",
+                capacity=7,
+                start_location=dict(id=f"start{i}", name=f"Start {i}", lat=41, lng=-87),
+            )
+            for i in range(4)
+        ]
+        for i, stop in enumerate(p["stops"]):
+            stop["locked_vehicle_id"] = f"v{i % 4}"
+    response = client.post("/api/optimize", json=p)
     assert response.status_code == 200, response.text
     data = response.json()
     assert len(data["remaining_stop_ids"]) == 25
-    assert len(data["legs"]) == 26
-    assert data["vehicle_routes"][0]["stop_count"] == 25
-    assert len(data["exports"]["google_maps"]) > 1
-    assert all(f"Stop {i}" in data["exports"]["csv"] for i in range(25))
-    assert calls == ["table", "route"]
+    assert sum(r["stop_count"] for r in data["vehicle_routes"]) == 25
+    assert sum(len(r["legs"]) for r in data["vehicle_routes"]) == (29 if separate_fleet else 26)
+    assert all(route["exports"]["google_maps"] for route in data["vehicle_routes"])
+    csv = "\n".join(route["exports"]["csv"] for route in data["vehicle_routes"])
+    assert all(f"Stop {i}" in csv for i in range(25))
+    if separate_fleet:
+        owners = {
+            id: r["vehicle_id"] for r in data["vehicle_routes"] for id in r["remaining_stop_ids"]
+        }
+        assert all(owners[s["id"]] == s["locked_vehicle_id"] for s in p["stops"])
+    else:
+        assert len(data["exports"]["google_maps"]) > 1
+    assert calls == ["table"] + ["route"] * (4 if separate_fleet else 1)
+
+
+def test_scale_benchmark_cli_reports_proof_and_unknown_honestly(monkeypatch, capsys):
+    from app.solver import SolverTimeout
+    from scripts import scale_benchmark
+
+    assert scale_benchmark.measure(2)["visited"] == 2
+    assert scale_benchmark.measure(2, fleet=True)["visited"] == 2
+    with pytest.raises(ValueError, match="25"):
+        scale_benchmark.measure(26)
+    with pytest.raises(SystemExit):
+        scale_benchmark.main(["--stops", "26"])
+
+    def timeout(*args, **kwargs):
+        raise SolverTimeout("Unknown")
+
+    monkeypatch.setattr(scale_benchmark, "solve_route", timeout)
+    assert scale_benchmark.measure(2)["status"] == "503: feasibility unknown"
+    monkeypatch.setattr(
+        scale_benchmark,
+        "measure",
+        lambda count, fleet: dict(
+            stops=count,
+            mode="Test",
+            seconds=0.1,
+            visited=count,
+            status="Feasible; optimality unproven",
+        ),
+    )
+    assert scale_benchmark.main(["--stops", "2"]) == 0
+    assert "optimality unproven" in capsys.readouterr().out
+
+
+def test_scale_benchmark_refuses_incomplete_assignment(monkeypatch):
+    from scripts import scale_benchmark
+
+    monkeypatch.setattr(
+        scale_benchmark, "solve_route", lambda *args: {"order": [0, 1, 0], "optimal": False}
+    )
+    with pytest.raises(ValueError, match="omitted or repeated"):
+        scale_benchmark.measure(2)

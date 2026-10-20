@@ -51,6 +51,7 @@ mypy
 CI runs tests, Node helper checks, Ruff and mypy on every push and pull request, with an **80% branch-inclusive coverage gate** and downloadable HTML/XML reports. CI also rebuilds assets and checks that committed minified files match their sources. The regional Docker workflow checks real Luxembourg providers when deployment/app files change.
 
 - [Driver workflow, saved plans, offline access and fleet goals](docs/DRIVER.md)
+- [25-stop measurements, vehicle locks and conflict explanations](docs/SCALING.md) · `python scripts/scale_benchmark.py`
 - [Measured before/after latency and profiling](docs/PERFORMANCE.md) · `python scripts/performance.py --lean`
 - [Real road savings benchmark](docs/benchmark.md) · `python scripts/benchmark.py`
 - [Free hosting and health monitoring](docs/HOSTING.md)

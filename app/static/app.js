@@ -43,7 +43,7 @@ function arrival(seconds){const [h,m]=state.startTime.split(':').map(Number);con
 function toast(text){clearTimeout(toastTimer);$('toast').textContent=text;$('toast').hidden=false;toastTimer=setTimeout(()=>$('toast').hidden=true,4500);}
 function save(){try{localStorage.setItem('dispatch-route-v1',JSON.stringify(state));}catch{}}
 function dirty(message='Stops updated. Optimize again to refresh the route.', keepVehicleForm=false){
-  if(!keepVehicleForm)vehicleFormReady=false;
+  if(!keepVehicleForm)vehicleFormReady=false;renderConstraintIssues([]);
   result=null;renderVehicleLegend();if(routeLayer){map.removeLayer(routeLayer);routeLayer=null;}
   $('total-time').innerHTML='—<small>min</small>';$('distance').innerHTML='—<small>km</small>';$('saved-time').innerHTML='—<small>min</small>';
   $('result-title').textContent='Ready when you are';$('result-badge').className='result-badge';$('result-badge').textContent=`${state.stops.length} delivery stops`;
@@ -208,15 +208,23 @@ async function apiFetch(url,options={}){const key=$('api-key').value;const respo
 function commitVehicleSettings(){
   $('vehicle-settings').querySelectorAll('.vehicle-setting').forEach(row=>{const v=state.vehicles.find(v=>v.id===row.dataset.vehicleId);if(!v)return;const read=name=>row.querySelector(`[data-setting="${name}"]`);const fields=Object.fromEntries(['name','capacity','opens','closes','minutes'].map(name=>[name,read(name).value]));fields.breakEnabled=read('breakEnabled').checked;Object.assign(v,DispatchPlans.vehicleDraft(v,fields));if(!fields.breakEnabled)delete v.driver_break;});
 }
+function renderConstraintIssues(issues){
+  const panel=$('constraint-errors');panel.replaceChildren();panel.hidden=!issues.length;if(!issues.length)return;
+  panel.append(node('h3','','Review these constraints'),node('p','','No deliveries were dropped or constraints changed. Suggestions need your review.'));
+  issues.forEach(issue=>{const item=node('div','constraint-issue');item.append(node('strong','',issue.message));(issue.suggestions||[]).forEach(text=>item.append(node('p','',text)));
+    if(issue.stop_ids?.length<=2)issue.stop_ids.forEach(id=>{const stop=state.stops.find(p=>p.id===id);if(!stop)return;const button=node('button','button secondary',`Edit ${stop.name}`);button.onclick=()=>openEditor(id);item.append(button);});
+    if(issue.vehicle_ids?.length){const button=node('button','button secondary','Review vehicles');button.onclick=()=>{$('fleet-options').open=true;$('fleet-options').scrollIntoView({block:'center',behavior:'smooth'});};item.append(button);}panel.append(item);
+  });
+}
 async function optimize(){
-  if(busy)return;try{commitVehicleSettings();save();}catch(error){$('planner-status').className='error';$('planner-status').textContent=error.message;toast(error.message);return;}if(!navigator.onLine){$('planner-status').className='error';$('planner-status').textContent='Offline: reconnect to request real road times. Your saved driver run remains available.';toast($('planner-status').textContent);return;}setPlacement(false);setBusy(true);$('planner-status').className='';$('planner-status').textContent='Fetching road times and solving the delivery order…';
+  if(busy)return;renderConstraintIssues([]);try{commitVehicleSettings();save();}catch(error){$('planner-status').className='error';$('planner-status').textContent=error.message;toast(error.message);return;}if(!navigator.onLine){$('planner-status').className='error';$('planner-status').textContent='Offline: reconnect to request real road times. Your saved driver run remains available.';toast($('planner-status').textContent);return;}setPlacement(false);setBusy(true);$('planner-status').className='';$('planner-status').textContent='Fetching road times and solving the delivery order…';
   const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),90000);const waking=setTimeout(()=>{$('planner-status').textContent='Waking up the server… The free demo may take about a minute. '+(result?.cached_sample?'The cached Chicago sample is still visible.':'Your plan is safe.');},1500);
   try{
     if(state.currentMode&&!state.currentPosition)throw Error('Set your current position using your location or the map first.');
     const health=await apiFetch('/api/health',{signal:controller.signal});if(!health.ok)throw Error('The server is unavailable. Try again shortly.');
     clearTimeout(waking);$('planner-status').textContent='Server ready. Fetching road times and solving…';
     const response=await apiFetch('/api/optimize?include_exports=false',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(DispatchPlans.payload(state)),signal:controller.signal});
-    const data=await response.json();if(!response.ok)throw Error(DispatchPlans.errorMessage(data));
+    const data=await response.json();if(!response.ok){renderConstraintIssues(data.issues||[]);throw Error(data.issues?.length?'This plan has conflicting constraints. Review the details below.':DispatchPlans.errorMessage(data));}
     showResult(data);
     const moved=result.snapped_locations.filter(p=>p.distance_meters>200);if(moved.length)toast(`${moved.length} pin${moved.length===1?' was':'s were'} snapped over 200 m to a drivable road.`);
   }catch(error){$('planner-status').className='error';$('planner-status').textContent=DispatchDemo.failure(error)+(result?.cached_sample?' Showing the cached sample, not a live result.':'');toast($('planner-status').textContent);}

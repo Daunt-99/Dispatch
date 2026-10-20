@@ -58,3 +58,7 @@ Infeasible validation/capacity/window/break constraints return 422 where proven;
 Edit a delivery and choose **Assigned vehicle → Locked to …**, or optimize first and use **Vehicles & capacity → Lock current assignments** to keep the solved split. Other stops stay automatic. Locks constrain the vehicle, not visit order or the next stop. **Unlock all stops** is explicit; reducing the fleet is blocked while a removed vehicle still has a locked stop.
 
 Locks persist through reoptimization, plan JSON, local plan copies and run backups. Completed stops are excluded from demand and routing, while remaining locks still apply. CSV accepts optional `locked_vehicle_id` using a vehicle ID from the retained fleet; review/validate the entire plan before Apply. Reusable customer addresses do not retain vehicle locks. Unknown vehicles and endpoint locks are validation errors; capacity conflicts never silently remove a lock.
+
+## Fix a conflicting plan
+
+Optimize now explains proven conflicts with stop/vehicle names, capacity shortages and relevant times. Use **Edit …** or **Review vehicles** beside the explanation, make an accurate change, and optimize again. Suggestions do not change your plan. A conflict among the full constraints may not have an isolated cause; the message says when it cannot pinpoint one. A timed-out search still means feasibility is unknown, not that your plan is impossible. [Explanation limits](DETAILS.md#assignment-locks-and-conflict-explanations).

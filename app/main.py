@@ -10,7 +10,7 @@ from typing import Any
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
@@ -18,6 +18,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from .advanced import fixed_schedule, solve_advanced
 from .artifacts import artifacts, export_artifact, finish_result, get_artifact, print_artifact
 from .demo import demo_data, page
+from .diagnostics import constraint_issues
 from .files import CsvImport, PlanFile, import_csv
 from .fleet import COLORS, solve_fleet
 from .geocoding import search_places
@@ -68,6 +69,20 @@ async def cache_headers(request, call_next):
     else:
         response.headers["Cache-Control"] = "no-store" if path.startswith("/api/") else "no-cache"
     return response
+
+
+class PlanInfeasible(HTTPException):
+    def __init__(self, issues):
+        self.issues = issues
+        super().__init__(422, "No feasible plan: " + " ".join(issue["message"] for issue in issues))
+
+
+@app.exception_handler(PlanInfeasible)
+async def plan_infeasible_handler(request, exc):
+    return JSONResponse(
+        status_code=422,
+        content={"detail": exc.detail, "issues": exc.issues, "proven_infeasible": True},
+    )
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
@@ -271,6 +286,9 @@ async def optimize(payload: OptimizeRequest, include_exports: bool = True):
             else None
             for p in points
         ]
+        issues = constraint_issues(payload, points)
+        if issues:
+            raise PlanInfeasible(issues)
         table = await osrm("table", coordinates(points), annotations="duration,distance")
         durations = table.get("durations")
         distances = table.get("distances")
@@ -306,6 +324,9 @@ async def optimize(payload: OptimizeRequest, include_exports: bool = True):
             raise HTTPException(
                 422, "A pin is more than 5 km from a drivable road. Move it closer to a road."
             )
+        issues = constraint_issues(payload, points, durations)
+        if issues:
+            raise PlanInfeasible(issues)
         if len(payload.vehicles) > 1 or advanced_request(payload):
             return await optimize_fleet(
                 payload, points, durations, distances, windows, end_index, snaps, include_exports
@@ -325,6 +346,8 @@ async def optimize(payload: OptimizeRequest, include_exports: bool = True):
             )
         except SolverTimeout as exc:
             raise HTTPException(503, str(exc))
+        except InfeasibleRoute as exc:
+            raise PlanInfeasible([combined_issue(str(exc))])
         except ValueError as exc:
             raise HTTPException(422, str(exc))
         order = result["order"]
@@ -408,6 +431,19 @@ async def optimize(payload: OptimizeRequest, include_exports: bool = True):
         return await run_in_threadpool(finish_result, points, response, payload, include_exports)
 
 
+def combined_issue(message):
+    return {
+        "code": "combined_constraints",
+        "message": message
+        + " The solver proved a conflict among the full constraints; no individual cause was isolated.",
+        "stop_ids": [],
+        "vehicle_ids": [],
+        "suggestions": [
+            "Review time windows, service durations, vehicle locks, capacities and breaks. Change only constraints that are accurate, then optimize again. Nothing was relaxed automatically."
+        ],
+    }
+
+
 def advanced_request(payload):
     return payload.objective != "total_driving" or any(
         v.start_location or v.driver_break for v in payload.vehicles
@@ -466,7 +502,7 @@ async def optimize_fleet(
     except SolverTimeout as exc:
         raise HTTPException(503, str(exc))
     except InfeasibleRoute as exc:
-        raise HTTPException(422, str(exc))
+        raise PlanInfeasible([combined_issue(str(exc))])
     except ValueError as exc:
         raise HTTPException(422, str(exc))
 

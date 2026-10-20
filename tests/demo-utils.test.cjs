@@ -11,3 +11,7 @@ test('only the unchanged recorded plan can use the sample',()=>{
 test('cold start, offline and server errors remain explicit',()=>{
  assert.match(failure({name:'AbortError'}),/waking up/);assert.match(failure(new TypeError('fetch failed')),/offline/);assert.equal(failure(new Error('No feasible route')),'No feasible route');
 });
+
+test('a changed vehicle lock cannot reuse the recorded sample result',()=>{
+  const fixture=require('../app/data/chicago-sample.json');const plan=structuredClone(fixture.plan);plan.stops[0].locked_vehicle_id='v1';assert.equal(require('../app/static/demo-utils.js').isSample(plan,fixture.plan),false);
+});

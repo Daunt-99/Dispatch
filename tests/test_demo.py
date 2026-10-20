@@ -15,7 +15,7 @@ from scripts.performance import measure
 
 
 @pytest.mark.parametrize(
-    "path,title", [("/", "Ten stops."), ("/app", "Plan your deliveries"), ("/about", "CP-SAT")]
+    "path,title", [("/", "Up to 25 stops."), ("/app", "Plan your deliveries"), ("/about", "CP-SAT")]
 )
 def test_pages_and_asset_references(client, path, title):
     response = client.get(path)
